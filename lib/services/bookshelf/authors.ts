@@ -25,7 +25,11 @@ export async function lookupAuthor(
   term: string
 ): Promise<any[]> {
   try {
-    const url = `/api/v1/author/lookup?term=${encodeURIComponent(term)}`;
+    const prefixMatch = term.match(/^(goodreads|work|edition|author|isbn|asin):(.+)$/i);
+    const encodedTerm = prefixMatch
+      ? `${prefixMatch[1]}:${encodeURIComponent(prefixMatch[2])}`
+      : encodeURIComponent(term);
+    const url = `/api/v1/author/lookup?term=${encodedTerm}`;
     logger.debug('Looking up author in Bookshelf', { url, term });
     const results = await fetchWithTimeout<any[]>(config, url);
     return Array.isArray(results) ? results : [];

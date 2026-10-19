@@ -195,7 +195,7 @@ export class ReadarrService {
               "Cover Art": coverArt,
             };
 
-            const rawForeignAuthorId = item.author?.foreignAuthorId || book.author?.foreignAuthorId || (book.authorId ? String(book.authorId) : undefined);
+            const rawForeignAuthorId = item.author?.foreignAuthorId || book.author?.foreignAuthorId || book.foreignAuthorId || (book.authorId ? String(book.authorId) : undefined);
             const foreignAuthorId = rawForeignAuthorId ? String(rawForeignAuthorId) : undefined;
 
             return {

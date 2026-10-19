@@ -116,7 +116,7 @@ async function postHandler(
             title: book.title,
             author: book.author || 'Unknown Author',
             foreignBookId: existingRequest.foreignBookId || book.id,
-            foreignAuthorId: existingRequest.foreignAuthorId || undefined,
+            foreignAuthorId: existingRequest.foreignAuthorId || book.foreignAuthorId || undefined,
             qualityProfileId: existingRequest.qualityProfileId,
             rootFolderPath: rootFolderPath,
           }
@@ -216,10 +216,23 @@ async function postHandler(
       }
     }
 
-    // Fire and forget the background task
-    processBookshelfAddition().catch((err) =>
-      logger.error('Unhandled background addition error', { error: err instanceof Error ? err.message : err })
-    )
+    // Process background addition via sequential FIFO queue on globalThis
+    const globalForQueue = globalThis as unknown as {
+      __mimirrApprovalQueue?: Promise<void>;
+    };
+
+    const previousTask = globalForQueue.__mimirrApprovalQueue ?? Promise.resolve();
+    globalForQueue.__mimirrApprovalQueue = previousTask
+      .catch(() => {})
+      .then(async () => {
+        try {
+          await processBookshelfAddition();
+        } catch (err) {
+          logger.error('Unhandled background addition error', {
+            error: err instanceof Error ? err.message : err,
+          });
+        }
+      });
 
     return NextResponse.json({ request: updatedRequest })
   } catch (error) {

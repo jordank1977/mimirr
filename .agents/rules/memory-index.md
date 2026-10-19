@@ -32,5 +32,5 @@ Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Ne
 ## Active Developer Context & Plans (.agents-dev/)
 - [active-context.md](../../.agents-dev/active-context.md) — ⚡ Current session state, active target milestone, key documents
 - [progress.md](../../.agents-dev/progress.md) — ⚡ Session history, active milestone tracking, completed phase logs
-- [plan-author-first-book-addition.md](../../.agents-dev/plans/plan-author-first-book-addition.md) — 📋 Author-first (Phase 5 pending)
+- [plan-book-first-addition-flow.md](../../.agents-dev/plans/plan-book-first-addition-flow.md) — 📋 Book-first addition (Live test pending)
 

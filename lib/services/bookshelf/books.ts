@@ -6,9 +6,6 @@ import { db, libraryBooks } from '@/lib/db';
 import { eq, or, like } from 'drizzle-orm';
 import {
   getLibraryAuthors,
-  lookupAuthor,
-  addAuthor,
-  refreshAuthor,
   getAuthorBooks,
 } from './authors';
 
@@ -208,37 +205,44 @@ export async function checkBookInLibrary(
 }
 
 /**
- * Re-export lookupAuthor for backward compatibility
- */
-export { lookupAuthor };
-
-/**
  * Search for books using Bookshelf's unified search endpoint
  * Returns full metadata including description, ratings, and high-res covers
  */
 export async function searchBooks(
   config: BookshelfConfig,
-  term: string
+  term: string,
+  options?: { throwOnError?: boolean }
 ): Promise<any[]> {
   try {
-    const url = `/api/v1/search?term=${encodeURIComponent(term)}`;
+    const prefixMatch = term.match(/^(goodreads|work|edition|author|isbn|asin):(.+)$/i);
+    const encodedTerm = prefixMatch
+      ? `${prefixMatch[1]}:${encodeURIComponent(prefixMatch[2])}`
+      : encodeURIComponent(term);
+    const url = `/api/v1/search?term=${encodedTerm}`;
     logger.debug('Searching books via Bookshelf unified search', { url, term });
 
     const searchResults = await fetchWithTimeout<any[]>(config, url);
 
-    // Filter to only include book results (not author results)
-    const bookResults = searchResults
+    // Filter to only include book results (not author results) and preserve author/editions
+    const bookResults = (searchResults || [])
       .filter((result: any) => result.book)
-      .map((result: any) => result.book);
+      .map((result: any) => ({
+        ...result.book,
+        author: result.book.author || result.author,
+        editions: result.book.editions || result.editions,
+      }));
     
     logger.debug('Bookshelf search results', { 
-      totalResults: searchResults.length,
+      totalResults: (searchResults || []).length,
       bookResults: bookResults.length 
     });
     
     return bookResults;
   } catch (error) {
     logger.error('Failed to search books via Bookshelf', { error: error instanceof Error ? error.message : error, term });
+    if (options?.throwOnError) {
+      throw error;
+    }
     return [];
   }
 }
@@ -291,6 +295,22 @@ async function setBookMonitored(
       error: monitorError instanceof Error ? monitorError.message : monitorError,
     });
 
+    const editions = Array.isArray(targetBook.editions) && targetBook.editions.length > 0
+      ? (() => {
+          const monitoredIdx = Math.max(
+            0,
+            targetBook.editions.findIndex((ed: any) => Boolean(ed.monitored))
+          );
+          return targetBook.editions.map((ed: any, idx: number) => ({
+            ...ed,
+            monitored: idx === monitoredIdx,
+          }));
+        })()
+      : [{
+          foreignEditionId: targetBook.foreignEditionId || '0',
+          monitored: true,
+        }];
+
     const updatePayload = {
       ...targetBook,
       monitored: true,
@@ -306,12 +326,7 @@ async function setBookMonitored(
         monitored: true,
         monitorNewItems: 'none',
       },
-      editions: targetBook.editions && targetBook.editions.length > 0
-        ? targetBook.editions.map((ed: any) => ({ ...ed, monitored: true }))
-        : [{
-            foreignEditionId: targetBook.foreignEditionId || '0',
-            monitored: true,
-          }],
+      editions,
     };
 
     await apiPut<any>(config, `/api/v1/book/${targetBook.id}`, updatePayload);
@@ -322,81 +337,18 @@ async function setBookMonitored(
 }
 
 /**
- * Attempt to directly add a book to Bookshelf via POST /api/v1/book
- * using metadata from Bookshelf's unified search.
- * Bypasses metadata profile minPopularity filters for books not present in the author's general catalogue.
- */
-async function directAddBookFromSearch(
-  config: BookshelfConfig,
-  authorId: number,
-  targetForeignBookId: string,
-  bookTitle: string,
-  bookAuthor: string
-): Promise<any | null> {
-  try {
-    let searchCandidates: any[] = [];
-    if (targetForeignBookId) {
-      searchCandidates = await searchBooks(config, `work:${targetForeignBookId}`);
-    }
-    if (!searchCandidates || searchCandidates.length === 0) {
-      searchCandidates = await searchBooks(config, `${bookTitle} ${bookAuthor}`);
-    }
-
-    const cleanStr = (str: string) => (str || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-    const targetClean = cleanStr(bookTitle);
-
-    const candidate = searchCandidates.find((b: any) =>
-      (targetForeignBookId && String(b.foreignBookId) === targetForeignBookId) ||
-      cleanStr(b.title) === targetClean
-    );
-
-    if (!candidate) {
-      logger.warn('directAddBookFromSearch: No matching book candidate found in search', {
-        targetForeignBookId,
-        bookTitle,
-      });
-      return null;
-    }
-
-    const payload = {
-      ...candidate,
-      authorId,
-      monitored: true,
-      addOptions: {
-        searchForNewBook: true,
-      },
-    };
-
-    logger.info('directAddBookFromSearch: Directly adding book via POST /api/v1/book', {
-      title: candidate.title,
-      foreignBookId: candidate.foreignBookId,
-      authorId,
-    });
-
-    const addedBook = await apiPost<any>(config, '/api/v1/book', payload);
-    if (addedBook && addedBook.id) {
-      logger.info('directAddBookFromSearch: Successfully added book via POST /api/v1/book', {
-        bookId: addedBook.id,
-        foreignBookId: addedBook.foreignBookId,
-      });
-      return addedBook;
-    }
-  } catch (err) {
-    logger.warn('directAddBookFromSearch: POST /api/v1/book failed', {
-      error: err instanceof Error ? err.message : err,
-      targetForeignBookId,
-      bookTitle,
-    });
-  }
-  return null;
-}
-
-/**
- * Add a book to Bookshelf using Author-First orchestration:
- * - Branch 1: If the author already exists in Readarr, locate the book in their catalogue
- *   (refreshing if missing), monitor the requested book (PUT), and trigger search.
- * - Branch 2: If the author does not exist, add the author with all catalogue books unmonitored,
- *   wait for hydration, monitor the requested book (PUT), and trigger search.
+ * Add a book to Bookshelf using Readarr's native Book-First workflow:
+ * 1. Fast local library check matching strictly on foreignAuthorId (homonym isolation).
+ * 2. Search for book candidate via /api/v1/search?term=work:${foreignBookId} (fallback: title + author).
+ * 3. Pre-existing database check: if candidate.id > 0 or book exists in author catalogue,
+ *    monitor via PUT /api/v1/book/monitor (prevents SQLite UNIQUE constraint crash).
+ * 4. Construct native payload matching Readarr's getNewBook.js:
+ *    - Omit author.addOptions.monitor (keeps author monitored)
+ *    - author.addOptions.booksToMonitor = [foreignBookId] (monitors ONLY the requested book)
+ *    - Strictly 1 monitored edition (LINQ .Single() compliance)
+ *    - POST /api/v1/book
+ * 5. Strict no-fallback policy: returns { success: false, error: ... } on any failure;
+ *    never falls back to Author-First catalogue polling.
  */
 export async function addBook(
   config: BookshelfConfig,
@@ -424,306 +376,347 @@ export async function addBook(
     let targetForeignAuthorId = bookData.foreignAuthorId ? String(bookData.foreignAuthorId).trim() : '';
     let targetForeignBookId = String(bookData.foreignBookId || '').trim();
 
-    // Step 1: ID Resolution & Search Fallback if foreign IDs are missing
-    if (!targetForeignAuthorId || !targetForeignBookId) {
-      try {
-        const searchUrl = `/api/v1/search?term=${encodeURIComponent(`${bookData.title} ${bookData.author}`)}`;
-        logger.debug('addBook: Resolving IDs via search fallback', { searchUrl });
-        const searchResults = await fetchWithTimeout<any[]>(config, searchUrl);
-
-        const match = searchResults.find((result: any) =>
-          result.book &&
-          result.book.author &&
-          (clean(result.book.author.authorName) === cleanedTargetAuthor ||
-            (targetForeignBookId && String(result.book.foreignBookId) === targetForeignBookId))
-        );
-
-        if (match?.book) {
-          if (!targetForeignBookId && match.book.foreignBookId) {
-            targetForeignBookId = String(match.book.foreignBookId);
-          }
-          if (!targetForeignAuthorId) {
-            targetForeignAuthorId = String(
-              match.book.author?.foreignAuthorId ||
-              match.book.foreignAuthorId ||
-              match.author?.foreignAuthorId ||
-              ''
-            );
-          }
-        }
-      } catch (err) {
-        logger.warn('addBook: ID resolution search fallback encountered error', { error: err });
-      }
-    }
-
-    logger.info('addBook: Checking for existing author in Readarr', {
+    logger.info('addBook: Starting native Book-First addition flow', {
+      title: bookData.title,
       author: bookData.author,
-      targetForeignAuthorId,
       targetForeignBookId,
+      targetForeignAuthorId,
     });
 
-    // Step 2: Check if author already exists in Readarr's library
-    const libraryAuthors = await getLibraryAuthors(config);
-    const existingAuthor = libraryAuthors.find((a: any) =>
-      (targetForeignAuthorId && String(a.foreignAuthorId) === targetForeignAuthorId) ||
-      clean(a.authorName) === cleanedTargetAuthor
-    );
+    // -------------------------------------------------------------------------
+    // Step 1: Fast Local Library Check (when foreignAuthorId is known)
+    // -------------------------------------------------------------------------
+    let libraryAuthors: any[] = [];
+    try {
+      libraryAuthors = await getLibraryAuthors(config);
+    } catch (libErr) {
+      logger.warn('addBook: Failed to fetch library authors for local pre-check', {
+        error: libErr instanceof Error ? libErr.message : libErr,
+      });
+    }
 
-    // =========================================================================
-    // BRANCH 1: Author Already Exists in Readarr
-    // =========================================================================
+    let existingAuthor: any = null;
+    if (targetForeignAuthorId && Array.isArray(libraryAuthors) && libraryAuthors.length > 0) {
+      existingAuthor = libraryAuthors.find(
+        (a: any) => String(a.foreignAuthorId) === targetForeignAuthorId
+      );
+    }
+
     if (existingAuthor) {
-      logger.info('addBook [Branch 1]: Author already exists in Readarr', {
+      logger.info('addBook: Found matching author in Readarr library by foreignAuthorId', {
         authorId: existingAuthor.id,
         authorName: existingAuthor.authorName,
         foreignAuthorId: existingAuthor.foreignAuthorId,
       });
 
-      // 1. Fetch current author books
-      let authorBooks = await getAuthorBooks(config, existingAuthor.id);
-      let targetBook = authorBooks.find((b: any) =>
-        (targetForeignBookId && String(b.foreignBookId) === targetForeignBookId) ||
-        clean(b.title) === cleanedTargetTitle
-      );
-
-      // 2. Fallback if book is not yet catalogued:
-      // First attempt: Direct addition via POST /api/v1/book using search candidate from Bookshelf.
-      // Books below the author's Metadata Profile minPopularity or with unmonitored author settings
-      // are filtered out by Readarr's general catalogue sync, but can be added directly.
-      if (!targetBook) {
-        targetBook = await directAddBookFromSearch(
-          config,
-          existingAuthor.id,
-          targetForeignBookId,
-          bookData.title,
-          bookData.author
+      try {
+        const authorBooks = await getAuthorBooks(config, existingAuthor.id);
+        const existingBook = authorBooks.find((b: any) =>
+          (targetForeignBookId && String(b.foreignBookId) === targetForeignBookId) ||
+          clean(b.title) === cleanedTargetTitle
         );
-      }
 
-      // Second attempt: Trigger RefreshAuthor and poll
-      if (!targetBook) {
-        logger.info('addBook [Branch 1]: Book not found in author catalogue, triggering RefreshAuthor', {
-          authorId: existingAuthor.id,
-          targetForeignBookId,
-          title: bookData.title,
-        });
+        if (existingBook && Number(existingBook.id) > 0) {
+          logger.info('addBook: Book already exists in Readarr local library, setting monitored', {
+            bookId: existingBook.id,
+            foreignBookId: existingBook.foreignBookId,
+            title: existingBook.title,
+          });
 
-        try {
-          await refreshAuthor(config, existingAuthor.id);
-        } catch (refreshErr) {
-          logger.warn('addBook [Branch 1]: RefreshAuthor command dispatch failed', { error: refreshErr });
-        }
+          await setBookMonitored(config, existingBook, existingAuthor, bookData);
 
-        // Poll for author catalogue hydration (up to 7 attempts @ 3s interval = ~21s)
-        const maxPollAttempts = 7;
-        for (let poll = 0; poll < maxPollAttempts; poll++) {
-          await new Promise((resolve) => setTimeout(resolve, 3000));
-          authorBooks = await getAuthorBooks(config, existingAuthor.id);
-          targetBook = authorBooks.find((b: any) =>
-            (targetForeignBookId && String(b.foreignBookId) === targetForeignBookId) ||
-            clean(b.title) === cleanedTargetTitle
-          );
-          if (targetBook) {
-            logger.info('addBook [Branch 1]: Book discovered after author refresh', {
-              bookId: targetBook.id,
-              foreignBookId: targetBook.foreignBookId,
-              pollAttempt: poll + 1,
+          try {
+            await apiPost(config, '/api/v1/command', {
+              name: 'BookSearch',
+              bookIds: [existingBook.id],
             });
-            break;
+            logger.info('addBook: Dispatched BookSearch command for existing book', { bookId: existingBook.id });
+          } catch (cmdErr) {
+            logger.warn('addBook: Failed to dispatch BookSearch command for existing book', {
+              error: cmdErr instanceof Error ? cmdErr.message : cmdErr,
+              bookId: existingBook.id,
+            });
           }
+
+          return {
+            success: true,
+            bookshelfId: existingBook.id,
+            foreignBookId: String(existingBook.foreignBookId || targetForeignBookId),
+          };
         }
-      }
-
-      if (!targetBook) {
-        logger.error('addBook [Branch 1]: Book not found in author catalogue after refresh', {
+      } catch (authorBooksErr) {
+        logger.warn('addBook: Error checking author books for pre-existing book', {
+          error: authorBooksErr instanceof Error ? authorBooksErr.message : authorBooksErr,
           authorId: existingAuthor.id,
-          targetForeignBookId,
-          title: bookData.title,
         });
-        return {
-          success: false,
-          error: `Book "${bookData.title}" was not found in author catalogue after metadata refresh in Readarr`,
-        };
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Step 2: Search for Book Candidate via /api/v1/search
+    // -------------------------------------------------------------------------
+    const findCandidateMatch = (candidates: any[]) => {
+      if (!Array.isArray(candidates) || candidates.length === 0) return null;
+
+      // 1. Strict foreignBookId match
+      if (targetForeignBookId) {
+        const idMatch = candidates.find((b: any) => String(b.foreignBookId) === targetForeignBookId);
+        if (idMatch) return idMatch;
       }
 
-      // 3. Update the book to monitored via dedicated /api/v1/book/monitor (with PUT /api/v1/book/:id fallback)
-      logger.info('addBook [Branch 1]: Setting book to monitored', {
-        bookId: targetBook.id,
-        foreignBookId: targetBook.foreignBookId,
+      // 2. Strict title and author match (with homonym foreignAuthorId guard)
+      const titleAuthorMatch = candidates.find((b: any) => {
+        const titleMatches = clean(b.title) === cleanedTargetTitle;
+        if (!titleMatches) return false;
+
+        // Check foreignAuthorId conflict if known
+        const candidateAuthorId = b.author?.foreignAuthorId ? String(b.author.foreignAuthorId) : '';
+        if (targetForeignAuthorId && candidateAuthorId && candidateAuthorId !== targetForeignAuthorId) {
+          return false; // Reject homonym author with different ID
+        }
+
+        const candidateAuthorName = clean(b.author?.authorName || b.author?.authorNameLastFirst || '');
+        const authorMatches = !cleanedTargetAuthor || candidateAuthorName === cleanedTargetAuthor;
+        return authorMatches;
       });
 
-      await setBookMonitored(config, targetBook, existingAuthor, bookData);
+      return titleAuthorMatch || null;
+    };
 
-      // 4. Trigger targeted search
+    let searchCandidates: any[] = [];
+    if (targetForeignBookId) {
+      const searchTerm = /^(work|edition|goodreads):/i.test(targetForeignBookId)
+        ? targetForeignBookId
+        : `work:${targetForeignBookId}`;
+      searchCandidates = await searchBooks(config, searchTerm, { throwOnError: true });
+    }
+
+    let candidate = findCandidateMatch(searchCandidates);
+
+    // Fallback: search by "${bookData.title} ${bookData.author}" ONLY if ID search returned empty (no error)
+    if (!candidate) {
+      logger.info('addBook: Candidate not found via foreignBookId search, falling back to title + author search', {
+        title: bookData.title,
+        author: bookData.author,
+      });
+      const textSearchCandidates = await searchBooks(config, `${bookData.title} ${bookData.author}`, { throwOnError: true });
+      candidate = findCandidateMatch(textSearchCandidates);
+    }
+
+    if (!candidate) {
+      logger.error('addBook: Book candidate could not be found in Readarr search', {
+        title: bookData.title,
+        author: bookData.author,
+        targetForeignBookId,
+      });
+      return {
+        success: false,
+        error: `Book "${bookData.title}" by ${bookData.author} could not be found in Readarr search`,
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // Step 3: Check If Candidate Is Already in Readarr Database
+    // -------------------------------------------------------------------------
+    const candidateForeignAuthorId = String(
+      candidate.author?.foreignAuthorId || candidate.foreignAuthorId || targetForeignAuthorId || ''
+    );
+
+    if (!existingAuthor && candidateForeignAuthorId && Array.isArray(libraryAuthors) && libraryAuthors.length > 0) {
+      existingAuthor = libraryAuthors.find(
+        (a: any) => String(a.foreignAuthorId) === candidateForeignAuthorId
+      );
+    }
+
+    let existingDbBookId = Number(candidate.id) > 0 ? Number(candidate.id) : 0;
+    let existingDbBook = existingDbBookId > 0 ? candidate : null;
+
+    if (!existingDbBook && existingAuthor) {
+      try {
+        const authorBooks = await getAuthorBooks(config, existingAuthor.id);
+        const matchInAuthor = authorBooks.find((b: any) =>
+          (candidate.foreignBookId && String(b.foreignBookId) === String(candidate.foreignBookId)) ||
+          (targetForeignBookId && String(b.foreignBookId) === targetForeignBookId) ||
+          clean(b.title) === cleanedTargetTitle
+        );
+        if (matchInAuthor && Number(matchInAuthor.id) > 0) {
+          existingDbBookId = Number(matchInAuthor.id);
+          existingDbBook = matchInAuthor;
+        }
+      } catch (err) {
+        logger.warn('addBook: Failed checking existing author books for candidate', {
+          error: err instanceof Error ? err.message : err,
+        });
+      }
+    }
+
+    if (existingDbBook && existingDbBookId > 0) {
+      logger.info('addBook: Candidate already exists in Readarr DB, setting monitored', {
+        bookId: existingDbBookId,
+        foreignBookId: candidate.foreignBookId,
+        title: candidate.title,
+      });
+
+      await setBookMonitored(
+        config,
+        { ...candidate, id: existingDbBookId },
+        existingAuthor || candidate.author,
+        bookData
+      );
+
       try {
         await apiPost(config, '/api/v1/command', {
           name: 'BookSearch',
-          bookIds: [targetBook.id],
+          bookIds: [existingDbBookId],
         });
-        logger.info('addBook [Branch 1]: BookSearch command dispatched', { bookId: targetBook.id });
-      } catch (searchCmdErr) {
-        logger.warn('addBook [Branch 1]: Failed to dispatch BookSearch command', {
-          error: searchCmdErr,
-          bookId: targetBook.id,
+        logger.info('addBook: Dispatched BookSearch command for existing candidate', { bookId: existingDbBookId });
+      } catch (cmdErr) {
+        logger.warn('addBook: Failed to dispatch BookSearch command for existing candidate', {
+          error: cmdErr instanceof Error ? cmdErr.message : cmdErr,
+          bookId: existingDbBookId,
         });
       }
 
       return {
         success: true,
-        bookshelfId: targetBook.id,
-        foreignBookId: targetBook.foreignBookId || targetForeignBookId,
+        bookshelfId: existingDbBookId,
+        foreignBookId: String(candidate.foreignBookId || targetForeignBookId),
       };
     }
 
-    // =========================================================================
-    // BRANCH 2: Author Does NOT Exist in Readarr
-    // =========================================================================
-    logger.info('addBook [Branch 2]: Author does not exist in Readarr, looking up metadata candidate', {
-      author: bookData.author,
-      targetForeignAuthorId,
-    });
-
-    // 1. Lookup author candidates from Readarr's metadata provider (rreading-glasses)
-    let lookupCandidates: any[] = [];
-    if (targetForeignAuthorId) {
-      lookupCandidates = await lookupAuthor(config, `goodreads:${targetForeignAuthorId}`);
-    }
-    if (!lookupCandidates || lookupCandidates.length === 0) {
-      lookupCandidates = await lookupAuthor(config, bookData.author);
-    }
-
-    let authorCandidate = lookupCandidates.find((a: any) =>
-      (targetForeignAuthorId && String(a.foreignAuthorId) === targetForeignAuthorId) ||
-      clean(a.authorName) === cleanedTargetAuthor
-    );
-
-    if (!authorCandidate && lookupCandidates.length > 0) {
-      authorCandidate = lookupCandidates[0];
-    }
-
-    if (!authorCandidate) {
-      logger.error('addBook [Branch 2]: No author candidate found in Readarr metadata lookup', {
-        author: bookData.author,
+    // -------------------------------------------------------------------------
+    // Step 4: Construct & POST Native Readarr "Add Book" Payload
+    // -------------------------------------------------------------------------
+    const resolvedForeignBookId = String(candidate.foreignBookId || targetForeignBookId);
+    const isExistingAuthor = Boolean(existingAuthor?.id || Number(candidate.author?.id) > 0);
+    const resolvedAuthor = existingAuthor || candidate.author || {};
+    const resolvedForeignAuthorId = candidateForeignAuthorId || targetForeignAuthorId || String(resolvedAuthor.foreignAuthorId || '');
+    if (!resolvedForeignAuthorId) {
+      logger.error('addBook: Missing required foreignAuthorId for Readarr BookController PostValidator', {
+        candidate,
         targetForeignAuthorId,
       });
       return {
         success: false,
-        error: `Author "${bookData.author}" could not be found via Readarr metadata provider`,
+        error: `Cannot add "${bookData.title}": Missing foreignAuthorId required by Bookshelf`,
       };
     }
 
-    // 2. Construct author addition payload with unmonitored catalogue defaults
-    const authorPayload = {
-      ...authorCandidate,
-      rootFolderPath: bookData.rootFolderPath,
-      qualityProfileId: bookData.qualityProfileId,
-      metadataProfileId: authorCandidate.metadataProfileId || 1,
+    const resolvedRootFolder = resolvedAuthor.rootFolderPath || bookData.rootFolderPath;
+    const resolvedQualityProfileId = resolvedAuthor.qualityProfileId || bookData.qualityProfileId;
+    const resolvedMetadataProfileId = resolvedAuthor.metadataProfileId || 1;
+
+    const editions = Array.isArray(candidate.editions) && candidate.editions.length > 0
+      ? (() => {
+          const monitoredIdx = Math.max(
+            0,
+            candidate.editions.findIndex((ed: any) => Boolean(ed.monitored))
+          );
+          return candidate.editions.map((ed: any, idx: number) => ({
+            ...ed,
+            monitored: idx === monitoredIdx,
+          }));
+        })()
+      : undefined;
+
+    const payload = {
+      ...candidate,
+      foreignBookId: resolvedForeignBookId,
       monitored: true,
-      monitorNewItems: 'none', // Critical: Future books discovered via RSS/scans NOT monitored
+      qualityProfileId: bookData.qualityProfileId,
+      rootFolderPath: resolvedRootFolder,
+      authorId: resolvedAuthor.id || 0,
       addOptions: {
-        monitor: 'none', // Critical: All imported existing books NOT monitored
-        booksToMonitor: [],
-        searchForMissingBooks: false,
+        addType: 'automatic',
+        searchForNewBook: true,
       },
+      author: isExistingAuthor
+        ? {
+            ...(candidate.author || {}),
+            ...resolvedAuthor,
+            foreignAuthorId: resolvedForeignAuthorId,
+            qualityProfileId: resolvedQualityProfileId,
+            metadataProfileId: resolvedMetadataProfileId,
+            rootFolderPath: resolvedRootFolder,
+          }
+        : {
+            ...(candidate.author || {}),
+            foreignAuthorId: resolvedForeignAuthorId,
+            qualityProfileId: bookData.qualityProfileId,
+            metadataProfileId: resolvedMetadataProfileId,
+            rootFolderPath: resolvedRootFolder,
+            monitored: true,
+            monitorNewItems: 'none',
+            addOptions: {
+              booksToMonitor: [resolvedForeignBookId],
+              searchForMissingBooks: false,
+            },
+          },
+      ...(editions ? { editions } : {}),
     };
 
-    logger.info('addBook [Branch 2]: Adding author to Readarr with unmonitored defaults', {
-      authorName: authorPayload.authorName,
-      foreignAuthorId: authorPayload.foreignAuthorId,
-      monitorNewItems: authorPayload.monitorNewItems,
-      monitorOption: authorPayload.addOptions?.monitor,
+    logger.info('addBook: Dispatching native POST /api/v1/book', {
+      title: candidate.title,
+      foreignBookId: resolvedForeignBookId,
+      isExistingAuthor,
+      authorId: payload.authorId,
+      rootFolderPath: resolvedRootFolder,
+      qualityProfileId: payload.qualityProfileId,
     });
 
-    const addedAuthor = await addAuthor(config, authorPayload);
-    if (!addedAuthor || !addedAuthor.id) {
-      logger.error('addBook [Branch 2]: Failed to add author to Readarr', { authorPayload });
-      return { success: false, error: 'Failed to add author to Readarr' };
-    }
+    const addedBook = await apiPost<any>(config, '/api/v1/book', payload);
 
-    logger.info('addBook [Branch 2]: Author created in Readarr, polling for catalogue import', {
-      authorId: addedAuthor.id,
-      authorName: addedAuthor.authorName,
-    });
-
-    // 3. Poll for author catalogue to be imported (up to 10 attempts @ 3s interval = ~30s)
-    let targetBook: any = null;
-    const maxCataloguePolls = 10;
-    for (let poll = 0; poll < maxCataloguePolls; poll++) {
-      await new Promise((resolve) => setTimeout(resolve, 3000));
-      const authorBooks = await getAuthorBooks(config, addedAuthor.id);
-      targetBook = authorBooks.find((b: any) =>
-        (targetForeignBookId && String(b.foreignBookId) === targetForeignBookId) ||
-        clean(b.title) === cleanedTargetTitle
-      );
-      if (targetBook) {
-        logger.info('addBook [Branch 2]: Located requested book in newly added author catalogue', {
-          bookId: targetBook.id,
-          foreignBookId: targetBook.foreignBookId,
-          pollAttempt: poll + 1,
-        });
-        break;
-      }
-    }
-
-    // Fallback: If not in author catalogue (e.g. filtered by metadata profile minPopularity), add directly
-    if (!targetBook) {
-      targetBook = await directAddBookFromSearch(
-        config,
-        addedAuthor.id,
-        targetForeignBookId,
-        bookData.title,
-        bookData.author
-      );
-    }
-
-    if (!targetBook) {
-      logger.error('addBook [Branch 2]: Requested book not found in catalogue after adding author', {
-        authorId: addedAuthor.id,
-        targetForeignBookId,
-        title: bookData.title,
-      });
+    if (!addedBook || !addedBook.id) {
+      logger.error('addBook: Readarr POST /api/v1/book did not return a valid book ID', { addedBook });
       return {
         success: false,
-        error: `Requested book "${bookData.title}" was not found in author catalogue after importing author to Readarr`,
+        error: 'Readarr POST /api/v1/book did not return a valid book ID',
       };
     }
 
-    // 4. Update the requested book to monitored via dedicated /api/v1/book/monitor (with PUT /api/v1/book/:id fallback)
-    logger.info('addBook [Branch 2]: Setting requested book to monitored', {
-      bookId: targetBook.id,
-      foreignBookId: targetBook.foreignBookId,
+    logger.info('addBook: Successfully added book via POST /api/v1/book', {
+      bookId: addedBook.id,
+      foreignBookId: addedBook.foreignBookId || resolvedForeignBookId,
+      title: addedBook.title,
+      monitored: addedBook.monitored,
     });
 
-    await setBookMonitored(config, targetBook, addedAuthor, bookData);
+    if (addedBook.monitored === false) {
+      logger.info('addBook: Added book returned unmonitored, updating to monitored', { bookId: addedBook.id });
+      await setBookMonitored(config, addedBook, addedBook.author || resolvedAuthor, bookData);
+    }
 
-    // 5. Trigger targeted search
+    // Safety net: Dispatch BookSearch command so Readarr searches indexers immediately
     try {
       await apiPost(config, '/api/v1/command', {
         name: 'BookSearch',
-        bookIds: [targetBook.id],
+        bookIds: [addedBook.id],
       });
-      logger.info('addBook [Branch 2]: BookSearch command dispatched', { bookId: targetBook.id });
+      logger.info('addBook: BookSearch command dispatched for newly added book', { bookId: addedBook.id });
     } catch (searchCmdErr) {
-      logger.warn('addBook [Branch 2]: Failed to dispatch BookSearch command', {
-        error: searchCmdErr,
-        bookId: targetBook.id,
+      logger.warn('addBook: Failed to dispatch BookSearch command for newly added book', {
+        error: searchCmdErr instanceof Error ? searchCmdErr.message : searchCmdErr,
+        bookId: addedBook.id,
       });
     }
 
     return {
       success: true,
-      bookshelfId: targetBook.id,
-      foreignBookId: targetBook.foreignBookId || targetForeignBookId,
+      bookshelfId: addedBook.id,
+      foreignBookId: String(addedBook.foreignBookId || resolvedForeignBookId),
     };
   } catch (error: any) {
-    if (error.name === 'AbortError') {
+    if (error?.name === 'AbortError') {
       return { success: false, error: 'Bookshelf Connection Timeout' };
     }
     logger.error('addBook: Unexpected error occurred', {
       error: error instanceof Error ? error.message : error,
       bookData,
     });
-    return { success: false, error: error.message || 'Unknown error during book addition' };
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error during book addition',
+    };
   }
 }
 

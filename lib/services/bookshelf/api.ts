@@ -31,14 +31,34 @@ export async function fetchWithTimeout<T>(
 
     logger.trace('Bookshelf API Response', { url, status: response.status });
 
+    const text = await response.text();
+
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
         throw new Error('Authentication failed: Invalid API key');
       }
-      throw new Error(`Bookshelf API error: ${response.status} ${response.statusText}`);
+
+      let detail = '';
+      if (text && text.trim() !== '') {
+        try {
+          const parsed = JSON.parse(text);
+          if (Array.isArray(parsed) && parsed[0]?.errorMessage) {
+            detail = `: ${parsed.map((e: any) => e.errorMessage || e.message).filter(Boolean).join(', ')}`;
+          } else if (parsed.message) {
+            detail = `: ${parsed.message}`;
+          } else if (parsed.error) {
+            detail = `: ${parsed.error}`;
+          } else {
+            detail = `: ${text.slice(0, 200).replace(/\s+/g, ' ').trim()}`;
+          }
+        } catch {
+          detail = `: ${text.slice(0, 200).replace(/\s+/g, ' ').trim()}`;
+        }
+      }
+
+      throw new Error(`Bookshelf API error: ${response.status} ${response.statusText}${detail}`);
     }
 
-    const text = await response.text();
     if (!text || text.trim() === '') {
       return {} as T;
     }

@@ -172,8 +172,8 @@ export class NotificationService {
         ],
       }
 
-      // Add book cover as thumbnail if available
-      if (bookCoverImage) {
+      // Add book cover as thumbnail if available and is a valid absolute URL
+      if (bookCoverImage && /^https?:\/\//i.test(bookCoverImage)) {
         embed.thumbnail = {
           url: bookCoverImage,
         }

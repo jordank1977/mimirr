@@ -14,10 +14,13 @@ Pointers and architecture rules for communicating with Bookshelf (formerly Reada
 * **Timeout Requirement**: Every backend `fetch()` request to Bookshelf must include an `AbortController` with an ~8-second timeout to prevent request hanging.
 * **Singleton Services**: Background sync services (such as `SyncService` in `instrumentation.ts`) must use `globalThis` guards to prevent duplicate interval execution across Next.js reloads.
 
-## Cache Healing & Direct Import Mechanics
-* **Direct Add (`directAddBookFromSearch`)**:
-  * Implemented in `lib/services/bookshelf/books.ts` (`POST /api/v1/book`).
-  * Enables books with low popularity scores (< 50 on standard metadata profiles) to be directly imported and monitored without failing author catalogue sync.
+## Direct Import & Addition Mechanics
+* **Native Book-First Flow (`POST /api/v1/book`)**:
+  * Added books use Readarr's native Book-First endpoint (`POST /api/v1/book`) matching the UI's `getNewBook.js`.
+  * **AddOptions Trap**: Readarr's `AddAuthorService` unmonitors authors if `AddOptions.Monitor == MonitorTypes.None`. To monitor *only* the added book, `author.addOptions.monitor` must be deleted/omitted, passing `author.addOptions.booksToMonitor = [foreignBookId]`. Readarr's `BookMonitoredService` then monitors only that book.
+  * **Edition Invariant**: Readarr's `AddBookService` executes `.Single(x => x.Monitored)` on `editions`, which throws `InvalidOperationException` if not strictly 1 edition is monitored.
+  * **Existing Book Guard**: If `candidate.id > 0` or the book already exists in Readarr's DB, never call `POST /api/v1/book` (avoids SQLite `UNIQUE constraint failed: Editions.ForeignEditionId`); instead call `PUT /api/v1/book/monitor`.
+  * **No Author-First Fallback**: If the book cannot be found or added, Mimirr marks the request as `status: 'error'` with descriptive notes rather than falling back to author addition or catalogue polling loops.
 * **404 Self-Healing**:
   * `checkBookInLibrary` in `lib/services/bookshelf/books.ts` intercepts 404 responses from Bookshelf.
   * When a book is deleted directly in Bookshelf, `SyncService.reconcileWithReadarr` and `RequestService.syncReadarrLibrary` prune the stale ID from Mimirr's local `libraryBooks` database.

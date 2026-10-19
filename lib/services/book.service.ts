@@ -5,9 +5,22 @@ import type { Book } from '@/types/bookinfo'
 import { MOOD_KEYWORDS, PACE_KEYWORDS } from './recommendation.service'
 import { formatCoverImageUrl } from '@/lib/utils/format-cover-image'
 
+const globalForCache = globalThis as unknown as {
+  __mimirrForeignAuthorIdCache?: Map<string, string>;
+};
+
+function getForeignAuthorIdCache(): Map<string, string> {
+  if (!globalForCache.__mimirrForeignAuthorIdCache) {
+    globalForCache.__mimirrForeignAuthorIdCache = new Map<string, string>();
+  }
+  return globalForCache.__mimirrForeignAuthorIdCache;
+}
+
 export class BookService {
   private static CACHE_TTL = 24 * 60 * 60 * 1000 // 24 hours in milliseconds
-  private static foreignAuthorIdCache = new Map<string, string>()
+  private static get foreignAuthorIdCache(): Map<string, string> {
+    return getForeignAuthorIdCache();
+  }
 
   /**
    * Check if cached book is still valid
