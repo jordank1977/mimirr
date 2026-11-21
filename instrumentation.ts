@@ -18,6 +18,16 @@ export async function register() {
       fs.mkdirSync(configDir, { recursive: true })
     }
 
+    // Ensure SQLite schema supports dual Readarr instances (ebook & audiobook)
+    try {
+      const { ensureDualInstanceSchema } = await import('./lib/db/ensure-dual-instance-schema')
+      await ensureDualInstanceSchema()
+    } catch (migrationError) {
+      logger.warn('Failed to run startup dual-instance schema check', {
+        error: migrationError instanceof Error ? migrationError.message : String(migrationError),
+      })
+    }
+
     // Hydrate persisted log_level setting from SQLite on server startup
     try {
       const { db, settings } = await import('./lib/db')

@@ -22,7 +22,7 @@ Updated: 2026-10-18
 * **Book-First Addition Flow & Audit Hardening (2026-10-18)**: Implemented native Book-First addition flow (`POST /api/v1/book`) matching Readarr UI ("Only This Book", "Monitor New Books: None"), replacing legacy multi-step author addition and polling loops. Applied all audit hardening fixes: strongly-typed property access, error propagation in `searchBooks`, homonym candidate isolation, Readarr `PostValidator` guarantees on addition payloads, sequential approval queuing on `globalThis`, and Discord webhook thumbnail guards. Verified 100% clean with `npx tsc --noEmit` and `npm run build` across all 64 routes.
 
 ## Active Target Milestone
-* **Native Book-First Addition — Live Verification on Test Stack** ([`.agents-dev/plans/plan-book-first-addition-flow.md`](../../.agents-dev/plans/plan-book-first-addition-flow.md) §5 Phase 5.3):
+* **Native Book-First Addition — Live Verification on Test Stack** ([`.agents-dev/plans/archive/plan-book-first-addition-flow.md`](../../.agents-dev/plans/archive/plan-book-first-addition-flow.md) §5 Phase 5.3):
   - Live verification of book approval on Bookshelf testing stack:
     1. Book by brand-new author (verifying author creation with `monitorNewItems: 'none'`, only requested book monitored).
     2. Second book by existing author (verifying no duplicate author, existing monitored books untouched).

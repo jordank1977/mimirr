@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm'
-import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, text, integer, uniqueIndex } from 'drizzle-orm/sqlite-core'
+
+export type BookshelfInstance = 'ebook' | 'audiobook'
 
 // Users table
 export const users = sqliteTable('users', {
@@ -27,7 +29,7 @@ export const requests = sqliteTable('requests', {
     .references(() => users.id, { onDelete: 'cascade' }),
   bookId: text('book_id').notNull(), // Goodreads work ID
   status: text('status', {
-    enum: ['pending', 'approved', 'declined', 'available', 'processing', 'error', 'Available', 'Processing', 'Unreleased'],
+    enum: ['pending', 'approved', 'declined', 'available', 'processing', 'unreleased', 'error', 'Available', 'Processing', 'Unreleased'],
   })
     .notNull()
     .default('pending'),
@@ -44,6 +46,9 @@ export const requests = sqliteTable('requests', {
   foreignBookId: text('foreign_book_id'),
   foreignAuthorId: text('foreign_author_id'),
   monitoringOption: text('monitoring_option'),
+  instance: text('instance', { enum: ['ebook', 'audiobook'] })
+    .notNull()
+    .default('ebook'),
 })
 
 // Book cache table
@@ -147,29 +152,53 @@ export const userPreferences = sqliteTable('user_preferences', {
 })
 
 // Quality profile configurations table
-export const qualityProfileConfigs = sqliteTable('quality_profile_configs', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  profileId: integer('profile_id').notNull().unique(),
-  profileName: text('profile_name').notNull(),
-  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
-  orderIndex: integer('order_index').notNull(),
-  createdAt: integer('created_at', { mode: 'timestamp' })
-    .notNull()
-    .default(sql`(unixepoch())`),
-  updatedAt: integer('updated_at', { mode: 'timestamp' })
-    .notNull()
-    .default(sql`(unixepoch())`),
-})
+export const qualityProfileConfigs = sqliteTable(
+  'quality_profile_configs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    instance: text('instance', { enum: ['ebook', 'audiobook'] })
+      .notNull()
+      .default('ebook'),
+    profileId: integer('profile_id').notNull(),
+    profileName: text('profile_name').notNull(),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    orderIndex: integer('order_index').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp' })
+      .notNull()
+      .default(sql`(unixepoch())`),
+    updatedAt: integer('updated_at', { mode: 'timestamp' })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (table) => [
+    uniqueIndex('quality_profile_configs_instance_profile_id_unique').on(
+      table.instance,
+      table.profileId
+    ),
+  ]
+)
 
 // Library books table (mirror of Readarr library)
-export const libraryBooks = sqliteTable('library_books', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  foreignBookId: text('foreign_book_id').notNull().unique(),
-  status: text('status').notNull(),
-  bookshelfId: integer('bookshelf_id'),
-  title: text('title').notNull().default(''),
-  authorName: text('author_name').notNull().default(''),
-})
+export const libraryBooks = sqliteTable(
+  'library_books',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    instance: text('instance', { enum: ['ebook', 'audiobook'] })
+      .notNull()
+      .default('ebook'),
+    foreignBookId: text('foreign_book_id').notNull(),
+    status: text('status').notNull(),
+    bookshelfId: integer('bookshelf_id'),
+    title: text('title').notNull().default(''),
+    authorName: text('author_name').notNull().default(''),
+  },
+  (table) => [
+    uniqueIndex('library_books_instance_foreign_book_id_unique').on(
+      table.instance,
+      table.foreignBookId
+    ),
+  ]
+)
 
 // Sessions table
 export const sessions = sqliteTable('sessions', {
@@ -187,6 +216,9 @@ export const sessions = sqliteTable('sessions', {
 // Sync jobs table
 export const syncJobs = sqliteTable('sync_jobs', {
   id: integer('id').primaryKey({ autoIncrement: true }),
+  instance: text('instance', { enum: ['ebook', 'audiobook'] })
+    .notNull()
+    .default('ebook'),
   status: text('status', {
     enum: ['idle', 'scanning', 'complete', 'error'],
   }).notNull().default('idle'),

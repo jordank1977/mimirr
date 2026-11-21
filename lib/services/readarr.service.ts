@@ -1,5 +1,5 @@
-import { db, settings } from '@/lib/db'
-import { eq } from 'drizzle-orm'
+import { type BookshelfInstance } from '@/lib/db'
+import { getPrimaryOrFallbackConfig } from '@/lib/services/bookshelf/instance-config'
 import { logger } from '@/lib/utils/logger'
 import { formatCoverImageUrl } from '@/lib/utils/format-cover-image'
 
@@ -45,20 +45,16 @@ export class ReadarrService {
   /**
    * Get Readarr settings
    */
-  private static async getReadarrConfig() {
-    const configSettings = await db.select().from(settings)
+  private static async getReadarrConfig(preferredInstance: BookshelfInstance = 'ebook') {
+    const config = await getPrimaryOrFallbackConfig(preferredInstance)
 
-    const url = configSettings.find(s => s.key === 'bookshelf_url')?.value
-    const apiKey = configSettings.find(s => s.key === 'bookshelf_api_key')?.value
-
-    if (!url || !apiKey) {
+    if (!config) {
       throw new Error('Readarr connection settings are missing.')
     }
 
-    // Remove trailing slash
     return {
-      url: url.replace(/\/$/, ''),
-      apiKey
+      url: config.url,
+      apiKey: config.apiKey,
     }
   }
 
@@ -229,8 +225,7 @@ export class ReadarrService {
           for (const mappedBook of mappedBooks) {
             try {
               logger.debug(`[HYDRATE] Caching book`, { title: mappedBook.title, id: mappedBook.id });
-              // Cast it to the shape BookService expects
-              await BookService.cacheBook(mappedBook as any);
+              await BookService.cacheBook(mappedBook);
             } catch (err) {
               logger.error(`Failed to immediately cache book`, { error: err instanceof Error ? err.message : err, bookId: mappedBook.id });
             }
@@ -260,9 +255,11 @@ export class ReadarrService {
    * Method B: Inward Sync
    * Step 1: Scan local Readarr library
    */
-  static async scanLocalLibrary(): Promise<any[]> {
+  static async scanLocalLibrary(configOverride?: { url: string; apiKey: string }): Promise<any[]> {
     try {
-      const { url, apiKey } = await this.getReadarrConfig()
+      const { url, apiKey } = configOverride
+        ? { url: configOverride.url.replace(/\/$/, ''), apiKey: configOverride.apiKey }
+        : await this.getReadarrConfig()
 
       const scanUrl = `${url}/api/v1/book`
 

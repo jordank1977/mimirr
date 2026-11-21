@@ -121,13 +121,3 @@ export async function apiPut<T>(
     body: JSON.stringify(body),
   });
 }
-
-/**
- * DELETE request helper
- */
-export async function apiDelete<T>(
-  config: BookshelfConfig,
-  endpoint: string
-): Promise<T> {
-  return fetchWithTimeout<T>(config, endpoint, { method: 'DELETE' });
-}

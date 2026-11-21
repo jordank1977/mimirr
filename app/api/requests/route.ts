@@ -6,8 +6,14 @@ import { BookshelfService } from '@/lib/services/bookshelf.service'
 import { NotificationService } from '@/lib/services/notification.service'
 import * as RecommendationService from '@/lib/services/recommendation.service'
 import { createRequestSchema, createOnlyThisBookRequestSchema } from '@/lib/utils/validation'
+import {
+  getInstanceConfig,
+  INSTANCE_SETTINGS_MAP,
+  isInstanceSynced,
+  parseBookshelfInstance,
+} from '@/lib/services/bookshelf/instance-config'
 import { logger } from '@/lib/utils/logger'
-import { db, users, settings, syncJobs } from '@/lib/db'
+import { db, users, type BookshelfInstance } from '@/lib/db'
 import { eq } from 'drizzle-orm'
 import { withLogging } from '@/lib/middleware/logging.middleware'
 
@@ -43,42 +49,29 @@ async function getHandler(request: NextRequest) {
 async function postHandler(request: NextRequest) {
   try {
     const user = await requireAuth(request)
-    // Ensure Bookshelf is configured and a sync has completed at least once before allowing requests
-    const urlSetting = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'bookshelf_url'))
-      .limit(1)
-
-    const apiKeySetting = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'bookshelf_api_key'))
-      .limit(1)
-
-    const isBookshelfConfigured = urlSetting.length > 0 && apiKeySetting.length > 0 && !!urlSetting[0].value && !!apiKeySetting[0].value
-
-    if (!isBookshelfConfigured) {
-      return NextResponse.json(
-        { error: 'Bookshelf must be connected before requesting books. Please ask an admin to configure it.' },
-        { status: 403 }
-      )
-    }
-
-    const syncCheck = await db
-      .select()
-      .from(syncJobs)
-      .where(eq(syncJobs.status, 'complete'))
-      .limit(1)
-
-    if (syncCheck.length === 0) {
-      return NextResponse.json(
-        { error: 'Library sync required before requesting books. Please ask an admin to run a scan.' },
-        { status: 403 }
-      )
-    }
-
     const body = await request.json()
+    const targetInstance: BookshelfInstance = parseBookshelfInstance(body?.instance)
+    const instanceMeta = INSTANCE_SETTINGS_MAP[targetInstance]
+
+    // Ensure target Bookshelf instance is configured and has completed at least one sync
+    const [instanceCfg, instanceSynced] = await Promise.all([
+      getInstanceConfig(targetInstance),
+      isInstanceSynced(targetInstance),
+    ])
+
+    if (!instanceCfg.configured) {
+      return NextResponse.json(
+        { error: `${instanceMeta.label} must be connected before requesting books with this profile. Please ask an admin to configure it.` },
+        { status: 403 }
+      )
+    }
+
+    if (!instanceSynced) {
+      return NextResponse.json(
+        { error: `Library sync required for ${instanceMeta.label} before requesting books. Please ask an admin to run a scan.` },
+        { status: 403 }
+      )
+    }
 
     // Check if this is an Only This Book request
     if (body.monitoringOption === 'specificBook') {
@@ -95,6 +88,7 @@ async function postHandler(request: NextRequest) {
         title: validatedData.title,
         authorName: validatedData.authorName,
         qualityProfileId: validatedData.qualityProfileId,
+        instance: targetInstance,
         notes: validatedData.notes,
         monitoringOption: 'specificBook'
       })
@@ -109,6 +103,7 @@ async function postHandler(request: NextRequest) {
         userId: user.userId,
         bookId: validatedData.bookId,
         qualityProfileId: validatedData.qualityProfileId,
+        instance: targetInstance,
         notes: validatedData.notes,
         foreignAuthorId: validatedData.foreignAuthorId,
         foreignBookId: validatedData.foreignBookId,
@@ -136,37 +131,19 @@ async function postHandler(request: NextRequest) {
 
           const username = requestingUser[0]?.username || 'Unknown User'
 
-          // Get quality profile name from Bookshelf
+          // Get quality profile name from target Bookshelf instance
           let qualityProfileName = 'Unknown'
           try {
-            // Get Bookshelf settings
-            const urlSetting = await db
-              .select()
-              .from(settings)
-              .where(eq(settings.key, 'bookshelf_url'))
-              .limit(1)
-
-            const apiKeySetting = await db
-              .select()
-              .from(settings)
-              .where(eq(settings.key, 'bookshelf_api_key'))
-              .limit(1)
-
-            const bookshelfUrl = urlSetting[0]?.value
-            const bookshelfApiKey = apiKeySetting[0]?.value
-
-            if (bookshelfUrl && bookshelfApiKey) {
-              const profiles = await BookshelfService.getQualityProfiles({
-                url: bookshelfUrl,
-                apiKey: bookshelfApiKey,
-              })
-              const profile = profiles.find(
-                (p) => p.id === validatedData.qualityProfileId
-              )
-              if (profile) qualityProfileName = profile.name
-            }
+            const profiles = await BookshelfService.getQualityProfiles({
+              url: instanceCfg.url,
+              apiKey: instanceCfg.apiKey,
+            })
+            const profile = profiles.find(
+              (p) => p.id === validatedData.qualityProfileId
+            )
+            if (profile) qualityProfileName = profile.name
           } catch (error) {
-            logger.error('Failed to fetch quality profile', { error: error instanceof Error ? error.message : error })
+            logger.error('Failed to fetch quality profile', { instance: targetInstance, error: error instanceof Error ? error.message : error })
           }
 
           // Send notification to admins

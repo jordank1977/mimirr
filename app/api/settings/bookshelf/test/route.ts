@@ -3,9 +3,12 @@ import { withLogging } from '@/lib/middleware/logging.middleware'
 import { requireAdmin, handleAuthError } from '@/lib/middleware/auth.middleware'
 import { bookshelfSettingsSchema } from '@/lib/utils/validation'
 import { BookshelfService } from '@/lib/services/bookshelf.service'
+import {
+  getInstanceConfig,
+  INSTANCE_SETTINGS_MAP,
+  parseBookshelfInstance,
+} from '@/lib/services/bookshelf/instance-config'
 import { logger } from '@/lib/utils/logger'
-import { db, settings } from '@/lib/db'
-import { eq } from 'drizzle-orm'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,18 +22,17 @@ async function postHandler(request: NextRequest) {
 
     // Validate input
     const validatedData = bookshelfSettingsSchema.parse(body)
+    const instance = parseBookshelfInstance(
+      body.instance ?? request.nextUrl.searchParams.get('instance')
+    )
+    const meta = INSTANCE_SETTINGS_MAP[instance]
 
     let effectiveApiKey = validatedData.apiKey?.trim() || ''
 
-    // If API key is omitted, fall back to the stored key
+    // If API key is omitted, fall back to the stored key for this instance
     if (!effectiveApiKey) {
-      const apiKeySetting = await db
-        .select()
-        .from(settings)
-        .where(eq(settings.key, 'bookshelf_api_key'))
-        .limit(1)
-
-      effectiveApiKey = apiKeySetting[0]?.value || ''
+      const existingCfg = await getInstanceConfig(instance)
+      effectiveApiKey = existingCfg.apiKey
 
       if (!effectiveApiKey) {
         return NextResponse.json(
@@ -48,13 +50,20 @@ async function postHandler(request: NextRequest) {
 
     if (!isConnected) {
       return NextResponse.json(
-        { error: 'Failed to connect to Bookshelf. Please check your URL and API key.' },
+        { error: `Failed to connect to ${meta.label}. Please check your URL and API key.` },
         { status: 400 }
       )
     }
 
     // Fetch quality profiles to show in preview
-    let profiles: any[] = []
+    let profiles: Array<{
+      id: number
+      instance: 'ebook' | 'audiobook'
+      profileId: number
+      profileName: string
+      enabled: boolean
+      orderIndex: number
+    }> = []
     try {
       const qualityProfiles = await BookshelfService.getQualityProfiles({
         url: validatedData.url,
@@ -62,8 +71,9 @@ async function postHandler(request: NextRequest) {
       })
 
       if (Array.isArray(qualityProfiles)) {
-        profiles = qualityProfiles.map((profile: any, index: number) => ({
+        profiles = qualityProfiles.map((profile, index: number) => ({
           id: 0, // Temporary ID for preview
+          instance,
           profileId: profile.id,
           profileName: profile.name,
           enabled: true, // Default to enabled for new profiles
@@ -71,17 +81,19 @@ async function postHandler(request: NextRequest) {
         }))
       }
     } catch (error) {
-      logger.error('Failed to fetch quality profiles during test', { error: error instanceof Error ? error.message : error })
+      logger.error('Failed to fetch quality profiles during test', { instance, error: error instanceof Error ? error.message : error })
       // Don't fail the test if profile fetch fails
     }
 
     logger.info('Bookshelf connection test successful', {
+      instance,
       url: validatedData.url,
       profileCount: profiles.length
     })
 
     return NextResponse.json({
       success: true,
+      instance,
       message: 'Connection successful',
       profileCount: profiles.length,
       profiles,

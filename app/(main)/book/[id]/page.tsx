@@ -1,34 +1,43 @@
 'use client'
 import { logToClient } from "@/lib/utils/client-logger"
 
-import { useEffect, useState } from 'react'
-import { use } from 'react'
-import { useRouter } from 'next/navigation'
+import { useEffect, useState, use } from 'react'
 import { Button } from '@/components/ui/button'
 import { BookDetails } from '@/components/book/book-details'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import type { Book } from '@/types/bookinfo'
+import type { Book, BookshelfInstance } from '@/types/bookinfo'
 
 interface QualityProfile {
   id: number
   name: string
+  instance?: BookshelfInstance
 }
+
+interface SyncStatus {
+  isBookshelfConfigured: boolean
+  isSyncCompleted: boolean
+  instances?: Record<
+    BookshelfInstance,
+    { isConfigured: boolean; isSyncCompleted: boolean }
+  >
+}
+
+const getProfileKey = (p: QualityProfile) => `${p.instance || 'ebook'}:${p.id}`
 
 export default function BookPage({
   params,
 }: {
   params: Promise<{ id: string }>
 }) {
-  const router = useRouter()
   const resolvedParams = use(params)
   const [book, setBook] = useState<Book | null>(null)
   const [qualityProfiles, setQualityProfiles] = useState<QualityProfile[]>([])
-  const [selectedProfileId, setSelectedProfileId] = useState<number | null>(null)
+  const [selectedProfileKey, setSelectedProfileKey] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [requesting, setRequesting] = useState(false)
   const [requestSuccess, setRequestSuccess] = useState(false)
-  const [syncStatus, setSyncStatus] = useState<{ isBookshelfConfigured: boolean; isSyncCompleted: boolean } | null>(null)
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
 
   useEffect(() => {
     async function fetchData() {
@@ -45,18 +54,37 @@ export default function BookPage({
         }
 
         const bookData = await bookResponse.json()
-        setBook(bookData.book)
+        const fetchedBook: Book = bookData.book
+        setBook(fetchedBook)
 
         // Quality profiles are optional (only if Bookshelf is configured)
         if (profilesResponse.ok) {
           const profilesData = await profilesResponse.json()
-          setQualityProfiles(profilesData.profiles || [])
-          // Prefer book's existing requested profile if present, else first profile
-          if (profilesData.profiles && profilesData.profiles.length > 0) {
-            const initialProfileId = bookData.book?.qualityProfileId && profilesData.profiles.some((p: QualityProfile) => p.id === bookData.book.qualityProfileId)
-              ? bookData.book.qualityProfileId
-              : profilesData.profiles[0].id
-            setSelectedProfileId(initialProfileId)
+          const profiles: QualityProfile[] = profilesData.profiles || []
+          setQualityProfiles(profiles)
+
+          if (profiles.length > 0) {
+            // 1. Prefer the first enabled profile whose instance is still requestable
+            const requestableProfile = profiles.find((p) => {
+              const inst: BookshelfInstance = p.instance || 'ebook'
+              const instState = fetchedBook.instanceStates?.[inst]
+              const status = instState
+                ? instState.requestStatus
+                : fetchedBook.requestStatus
+              return !status || status === 'declined'
+            })
+
+            // 2. Otherwise prefer a profile matching an existing request's (instance, qualityProfileId)
+            const matchedExistingProfile = profiles.find((p) => {
+              const inst: BookshelfInstance = p.instance || 'ebook'
+              const instState = fetchedBook.instanceStates?.[inst]
+              const qId = instState?.qualityProfileId ?? fetchedBook.qualityProfileId
+              return qId !== undefined && p.id === qId
+            })
+
+            const defaultProfile =
+              requestableProfile || matchedExistingProfile || profiles[0]
+            setSelectedProfileKey(getProfileKey(defaultProfile))
           }
         }
 
@@ -74,9 +102,21 @@ export default function BookPage({
     fetchData()
   }, [resolvedParams.id])
 
+  const selectedProfile =
+    qualityProfiles.find((p) => getProfileKey(p) === selectedProfileKey) || null
+  const selectedInstance: BookshelfInstance = selectedProfile?.instance || 'ebook'
+
+  const activeSyncState = syncStatus?.instances?.[selectedInstance]
+  const isLocked = activeSyncState
+    ? !activeSyncState.isConfigured || !activeSyncState.isSyncCompleted
+    : Boolean(
+        syncStatus &&
+          (!syncStatus.isBookshelfConfigured || !syncStatus.isSyncCompleted)
+      )
+
   const handleRequest = async () => {
-    if (!book || selectedProfileId === null) return
-    if (syncStatus && (!syncStatus.isBookshelfConfigured || !syncStatus.isSyncCompleted)) return
+    if (!book || !selectedProfile) return
+    if (isLocked) return
 
     setRequesting(true)
     setError('')
@@ -87,7 +127,8 @@ export default function BookPage({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           bookId: book.id,
-          qualityProfileId: selectedProfileId,
+          qualityProfileId: selectedProfile.id,
+          instance: selectedInstance,
           foreignAuthorId: book.foreignAuthorId,
           foreignBookId: book.foreignBookId || book.id,
         }),
@@ -138,8 +179,16 @@ export default function BookPage({
     )
   }
 
+  const activeInstanceState = book.instanceStates?.[selectedInstance]
+  const activeRequestStatus = activeInstanceState
+    ? activeInstanceState.requestStatus
+    : book.requestStatus
+  const activeAvailableFormat = activeInstanceState
+    ? activeInstanceState.availableFormat
+    : book.availableFormat
+
   const getStatusInfo = () => {
-    if (syncStatus && (!syncStatus.isBookshelfConfigured || !syncStatus.isSyncCompleted)) {
+    if (isLocked) {
       return {
         label: 'Library Sync Required',
         color: 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800 text-yellow-600 dark:text-yellow-400',
@@ -147,7 +196,7 @@ export default function BookPage({
       }
     }
 
-    if (!book.requestStatus) return null
+    if (!activeRequestStatus) return null
 
     const statusConfig: Record<string, { label: string; color: string; message: string }> = {
       pending: {
@@ -166,10 +215,10 @@ export default function BookPage({
         message: 'Your previous request for this book was declined.',
       },
       available: {
-        label: book.availableFormat ? `Book Available (${book.availableFormat})` : 'Book Available',
+        label: activeAvailableFormat ? `Book Available (${activeAvailableFormat})` : 'Book Available',
         color: 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400',
-        message: book.availableFormat
-          ? `This book is available in your library as ${book.availableFormat}. Note: Bookshelf only supports one format per book. Requesting a different format would replace this file.`
+        message: activeAvailableFormat
+          ? `This book is available in your library as ${activeAvailableFormat}.`
           : 'This book is available in the library!',
       },
       processing: {
@@ -184,13 +233,12 @@ export default function BookPage({
       },
     }
 
-    const key = book.requestStatus.toLowerCase()
-    return statusConfig[key] || statusConfig[book.requestStatus] || null
+    const key = activeRequestStatus.toLowerCase()
+    return statusConfig[key] || statusConfig[activeRequestStatus] || null
   }
 
   const statusInfo = getStatusInfo()
-  const isLocked = syncStatus && (!syncStatus.isBookshelfConfigured || !syncStatus.isSyncCompleted)
-  const canRequest = (!book.requestStatus || book.requestStatus === 'declined') && !isLocked
+  const canRequest = (!activeRequestStatus || activeRequestStatus === 'declined') && !isLocked
 
   return (
     <div className="space-y-8">
@@ -251,16 +299,23 @@ export default function BookPage({
                 Quality Profile
               </label>
               <select
-                value={selectedProfileId || ''}
-                onChange={(e) => setSelectedProfileId(Number(e.target.value))}
+                value={selectedProfileKey || ''}
+                onChange={(e) => {
+                  setSelectedProfileKey(e.target.value)
+                  setRequestSuccess(false)
+                  setError('')
+                }}
                 className="w-full px-3 py-2 bg-background border border-border rounded-md text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                disabled={requesting || requestSuccess}
+                disabled={requesting}
               >
-                {qualityProfiles.map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.name}
-                  </option>
-                ))}
+                {qualityProfiles.map((profile) => {
+                  const key = getProfileKey(profile)
+                  return (
+                    <option key={key} value={key}>
+                      {profile.name}
+                    </option>
+                  )
+                })}
               </select>
               <p className="text-xs text-foreground-muted">
                 Select the quality profile to use for this book request
@@ -279,7 +334,7 @@ export default function BookPage({
             !canRequest ||
             requesting ||
             requestSuccess ||
-            selectedProfileId === null
+            !selectedProfile
           }
         >
           {requesting

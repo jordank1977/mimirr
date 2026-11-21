@@ -13,7 +13,8 @@ interface Tab {
 const tabs: Tab[] = [
   { name: 'General', path: '/settings/general' },
   { name: 'Notifications', path: '/settings/notifications', adminOnly: true },
-  { name: 'Bookshelf', path: '/settings/bookshelf', adminOnly: true },
+  { name: 'Bookshelf (eBooks)', path: '/settings/bookshelf', adminOnly: true },
+  { name: 'Bookshelf (Audiobooks)', path: '/settings/bookshelf-audiobooks', adminOnly: true },
   { name: 'BookLore', path: '/settings/booklore', adminOnly: true },
   { name: 'Users', path: '/settings/users', adminOnly: true },
   { name: 'Logs', path: '/settings/logs', adminOnly: true },

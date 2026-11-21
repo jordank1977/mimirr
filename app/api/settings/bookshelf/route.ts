@@ -2,9 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withLogging } from '@/lib/middleware/logging.middleware'
 import { requireAdmin, handleAuthError } from '@/lib/middleware/auth.middleware'
 import { db, settings } from '@/lib/db'
-import { eq } from 'drizzle-orm'
 import { bookshelfSettingsSchema } from '@/lib/utils/validation'
 import { BookshelfService } from '@/lib/services/bookshelf.service'
+import {
+  getInstanceConfig,
+  INSTANCE_SETTINGS_MAP,
+  parseBookshelfInstance,
+} from '@/lib/services/bookshelf/instance-config'
 import { logger } from '@/lib/utils/logger'
 
 export const dynamic = 'force-dynamic'
@@ -16,25 +20,16 @@ async function getHandler(request: NextRequest) {
   try {
     await requireAdmin(request)
 
-    const urlSetting = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'bookshelf_url'))
-      .limit(1)
-
-    const apiKeySetting = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'bookshelf_api_key'))
-      .limit(1)
-
-    // Never return the plaintext API key to the client (Rule 4)
-    const hasApiKey = Boolean(apiKeySetting[0]?.value)
+    const instance = parseBookshelfInstance(
+      request.nextUrl.searchParams.get('instance')
+    )
+    const cfg = await getInstanceConfig(instance)
 
     return NextResponse.json({
-      url: urlSetting[0]?.value || '',
-      hasApiKey,
-      configured: urlSetting.length > 0 && hasApiKey,
+      instance,
+      url: cfg.url,
+      hasApiKey: cfg.hasApiKey,
+      configured: cfg.configured,
     })
   } catch (error) {
     if (error instanceof Error && error.message.includes('Authentication')) {
@@ -59,19 +54,18 @@ async function postHandler(request: NextRequest) {
 
     // Validate input
     const validatedData = bookshelfSettingsSchema.parse(body)
+    const instance = parseBookshelfInstance(
+      body.instance ?? request.nextUrl.searchParams.get('instance')
+    )
+    const meta = INSTANCE_SETTINGS_MAP[instance]
     const newApiKey = validatedData.apiKey?.trim() || ''
 
     let effectiveApiKey = newApiKey
 
-    // If API key is omitted, fall back to the stored key
+    // If API key is omitted, fall back to the stored key for this instance
     if (!effectiveApiKey) {
-      const apiKeySetting = await db
-        .select()
-        .from(settings)
-        .where(eq(settings.key, 'bookshelf_api_key'))
-        .limit(1)
-
-      effectiveApiKey = apiKeySetting[0]?.value || ''
+      const existingCfg = await getInstanceConfig(instance)
+      effectiveApiKey = existingCfg.apiKey
 
       if (!effectiveApiKey) {
         return NextResponse.json(
@@ -89,7 +83,7 @@ async function postHandler(request: NextRequest) {
 
     if (!isConnected) {
       return NextResponse.json(
-        { error: 'Failed to connect to Bookshelf. Please check your URL and API key.' },
+        { error: `Failed to connect to ${meta.label}. Please check your URL and API key.` },
         { status: 400 }
       )
     }
@@ -100,9 +94,9 @@ async function postHandler(request: NextRequest) {
     await db
       .insert(settings)
       .values({
-        key: 'bookshelf_url',
+        key: meta.urlKey,
         value: validatedData.url,
-        category: 'bookshelf',
+        category: meta.category,
         updatedAt: now,
         updatedBy: user.userId,
       })
@@ -110,6 +104,7 @@ async function postHandler(request: NextRequest) {
         target: settings.key,
         set: {
           value: validatedData.url,
+          category: meta.category,
           updatedAt: now,
           updatedBy: user.userId,
         },
@@ -120,9 +115,9 @@ async function postHandler(request: NextRequest) {
       await db
         .insert(settings)
         .values({
-          key: 'bookshelf_api_key',
+          key: meta.apiKeyKey,
           value: newApiKey,
-          category: 'bookshelf',
+          category: meta.category,
           updatedAt: now,
           updatedBy: user.userId,
         })
@@ -130,34 +125,42 @@ async function postHandler(request: NextRequest) {
           target: settings.key,
           set: {
             value: newApiKey,
+            category: meta.category,
             updatedAt: now,
             updatedBy: user.userId,
           },
         })
     }
 
-    // Sync quality profiles from Bookshelf
+    // Sync quality profiles from Bookshelf for this instance
     try {
-      await BookshelfService.syncQualityProfiles({
-        url: validatedData.url,
-        apiKey: effectiveApiKey,
-      })
+      await BookshelfService.syncQualityProfiles(
+        {
+          url: validatedData.url,
+          apiKey: effectiveApiKey,
+        },
+        instance
+      )
     } catch (syncError) {
       // Log but don't fail the request - profiles can be synced later
-      logger.error('Failed to sync quality profiles', { error: syncError })
+      logger.error('Failed to sync quality profiles', { instance, error: syncError })
     }
 
-    logger.info('Bookshelf settings updated. Triggering auto-scan in background.', { userId: user.userId })
+    logger.info('Bookshelf settings updated. Triggering auto-scan in background.', {
+      userId: user.userId,
+      instance,
+    })
 
-    // Auto-Scan on Connect: Fire-and-forget background sync
+    // Auto-Scan on Connect: Fire-and-forget background sync for this instance
     import('@/lib/services/sync.service').then(({ SyncService }) => {
-      SyncService.runBackgroundSync().catch(err => {
-        logger.error('Failed to trigger background auto-scan after configuration update', { error: err })
+      SyncService.runBackgroundSync(instance).catch(err => {
+        logger.error('Failed to trigger background auto-scan after configuration update', { instance, error: err })
       })
     })
 
     return NextResponse.json({
-      message: 'Bookshelf configured successfully',
+      message: `${meta.label} configured successfully`,
+      instance,
       url: validatedData.url,
     })
   } catch (error) {

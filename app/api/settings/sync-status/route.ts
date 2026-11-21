@@ -1,44 +1,45 @@
-import { NextResponse } from 'next/server'
-import { db, settings, syncJobs } from '@/lib/db'
-import { eq } from 'drizzle-orm'
+import { NextRequest, NextResponse } from 'next/server'
+import {
+  getInstanceConfig,
+  isInstanceSynced,
+} from '@/lib/services/bookshelf/instance-config'
 import { logger } from '@/lib/utils/logger'
 import { requireAuth, handleAuthError } from '@/lib/middleware/auth.middleware'
 import { withLogging } from '@/lib/middleware/logging.middleware'
 
 export const dynamic = 'force-dynamic'
 
-async function getHandler(request: Request) {
+async function getHandler(request: NextRequest) {
   try {
     // Require authentication to fetch sync status
-    await requireAuth(request as any)
+    await requireAuth(request)
 
-    // Check if Bookshelf is configured
-    const urlSetting = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'bookshelf_url'))
-      .limit(1)
+    const [ebookCfg, audiobookCfg, ebookSynced, audiobookSynced] =
+      await Promise.all([
+        getInstanceConfig('ebook'),
+        getInstanceConfig('audiobook'),
+        isInstanceSynced('ebook'),
+        isInstanceSynced('audiobook'),
+      ])
 
-    const apiKeySetting = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'bookshelf_api_key'))
-      .limit(1)
-
-    const isBookshelfConfigured = urlSetting.length > 0 && apiKeySetting.length > 0 && !!urlSetting[0].value && !!apiKeySetting[0].value
-
-    // Check if at least one sync job has completed
-    const syncCheck = await db
-      .select()
-      .from(syncJobs)
-      .where(eq(syncJobs.status, 'complete'))
-      .limit(1)
-
-    const isSyncCompleted = syncCheck.length > 0
+    const isBookshelfConfigured = ebookCfg.configured || audiobookCfg.configured
+    const isSyncCompleted =
+      (ebookCfg.configured && ebookSynced) ||
+      (audiobookCfg.configured && audiobookSynced)
 
     return NextResponse.json({
       isBookshelfConfigured,
       isSyncCompleted,
+      instances: {
+        ebook: {
+          isConfigured: ebookCfg.configured,
+          isSyncCompleted: ebookCfg.configured && ebookSynced,
+        },
+        audiobook: {
+          isConfigured: audiobookCfg.configured,
+          isSyncCompleted: audiobookCfg.configured && audiobookSynced,
+        },
+      },
     })
   } catch (error) {
     if (error instanceof Error && error.message.includes('Authentication')) {

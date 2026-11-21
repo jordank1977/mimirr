@@ -1,22 +1,26 @@
-import { db, syncJobs } from '@/lib/db'
+import { db, syncJobs, type BookshelfInstance } from '@/lib/db'
 import { eq } from 'drizzle-orm'
 import { SyncService } from './sync.service'
 import { logger } from '@/lib/utils/logger'
 import type { BookshelfConfig } from '@/types/bookshelf.types'
 
 export class ReadarrJobOrchestrator {
-  static async startJob(jobId: number, config: BookshelfConfig): Promise<void> {
+  static async startJob(
+    jobId: number,
+    config: BookshelfConfig,
+    instance: BookshelfInstance = 'ebook'
+  ): Promise<void> {
     try {
-      logger.info('Orchestrator starting Readarr job', { jobId })
-      logger.debug('Readarr job configuration', { jobId, configUrl: config.url })
+      logger.info('Orchestrator starting Readarr job', { jobId, instance })
+      logger.debug('Readarr job configuration', { jobId, instance, configUrl: config.url })
 
       // 1. Mark job as scanning
       await db.update(syncJobs)
-        .set({ status: 'scanning', currentLogMessage: 'Starting Baseline Sync with Readarr...' })
+        .set({ status: 'scanning', currentLogMessage: `Starting Baseline Sync with Readarr (${instance})...` })
         .where(eq(syncJobs.id, jobId))
 
       // 2. Run Baseline Sync
-      const report = await SyncService.reconcileWithReadarr(config, jobId)
+      const report = await SyncService.reconcileWithReadarr(config, jobId, instance)
 
       // 3. Mark job as complete
       await db.update(syncJobs)

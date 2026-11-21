@@ -100,11 +100,9 @@ export default function BookLoreSettingsPage() {
 
     try {
       // Omit password if it hasn't been changed from the placeholder
-      const payload = { ...formData }
-      if (payload.password === '••••••••') {
-        // @ts-ignore: Intentionally removing password for backend fallback
-        delete payload.password
-      }
+      const { password, ...rest } = formData
+      const payload: Omit<FormData, 'password'> & { password?: string } =
+        password === '••••••••' ? rest : { ...rest, password }
 
       const response = await fetch('/api/settings/booklore/test', {
         method: 'POST',
@@ -145,11 +143,9 @@ export default function BookLoreSettingsPage() {
 
     try {
       // Omit password if it hasn't been changed from the placeholder
-      const payload = { ...formData }
-      if (payload.password === '••••••••') {
-        // @ts-ignore: Intentionally removing password for backend fallback
-        delete payload.password
-      }
+      const { password, ...rest } = formData
+      const payload: Omit<FormData, 'password'> & { password?: string } =
+        password === '••••••••' ? rest : { ...rest, password }
 
       const response = await fetch('/api/settings/booklore', {
         method: 'POST',

@@ -2,85 +2,70 @@ import { BookshelfConfig } from '@/types/bookshelf.types';
 import { fetchWithTimeout } from './api';
 import { logger } from '@/lib/utils/logger';
 
-// Cache state
-let libraryCache: any[] | null = null;
-let libraryCacheTimestamp: number = 0;
-let libraryFetchPromise: Promise<any[]> | null = null;
+interface LibraryCacheEntry {
+  data: any[];
+  timestamp: number;
+}
+
+const libraryCaches = new Map<string, LibraryCacheEntry>();
+const libraryFetchPromises = new Map<string, Promise<any[]>>();
 
 const CACHE_DURATION = 60 * 1000; // 60 seconds
 
 /**
- * Fetch the entire Bookshelf library with caching.
+ * Fetch the entire Bookshelf library with per-instance caching.
  * Returns cached data if still valid, or fetches fresh data.
  */
 export async function fetchLibraryWithCache(
   config: BookshelfConfig
 ): Promise<any[]> {
+  const cacheKey = config.url.replace(/\/$/, '');
   const now = Date.now();
 
-  // Check if we have a valid cache
-  if (libraryCache && now - libraryCacheTimestamp < CACHE_DURATION) {
+  // Check if we have a valid cache for this instance URL
+  const cached = libraryCaches.get(cacheKey);
+  if (cached && now - cached.timestamp < CACHE_DURATION) {
     logger.debug('Using cached Bookshelf library', {
-      count: libraryCache.length,
-      age: `${((now - libraryCacheTimestamp) / 1000).toFixed(1)}s`,
+      cacheKey,
+      count: cached.data.length,
+      age: `${((now - cached.timestamp) / 1000).toFixed(1)}s`,
     });
-    return libraryCache;
+    return cached.data;
   }
 
-  // Check if a fetch is already in progress
-  if (libraryFetchPromise) {
-    logger.debug('Waiting for in-progress Bookshelf library fetch');
-    return libraryFetchPromise;
+  // Check if a fetch is already in progress for this instance URL
+  const inFlight = libraryFetchPromises.get(cacheKey);
+  if (inFlight) {
+    logger.debug('Waiting for in-progress Bookshelf library fetch', { cacheKey });
+    return inFlight;
   }
 
   // Start a new fetch
-  logger.debug('Fetching fresh Bookshelf library');
+  logger.debug('Fetching fresh Bookshelf library', { cacheKey });
 
-  libraryFetchPromise = (async () => {
+  const fetchPromise = (async () => {
     try {
       const data = await fetchWithTimeout<any[]>(config, '/api/v1/book');
 
-      // Update cache
-      libraryCache = data;
-      libraryCacheTimestamp = Date.now();
-      logger.debug('Bookshelf library cache updated', { count: data.length });
+      // Update cache for this instance URL
+      libraryCaches.set(cacheKey, {
+        data,
+        timestamp: Date.now(),
+      });
+      logger.debug('Bookshelf library cache updated', { cacheKey, count: data.length });
 
       return data;
     } catch (error) {
-      logger.error('Failed to fetch books from Bookshelf library', { error: error instanceof Error ? error.message : error });
+      logger.error('Failed to fetch books from Bookshelf library', {
+        cacheKey,
+        error: error instanceof Error ? error.message : error,
+      });
       return [];
     } finally {
-      libraryFetchPromise = null;
+      libraryFetchPromises.delete(cacheKey);
     }
   })();
 
-  return libraryFetchPromise;
-}
-
-/**
- * Invalidate the library cache (useful after adding/removing books)
- */
-export function invalidateLibraryCache(): void {
-  libraryCache = null;
-  libraryCacheTimestamp = 0;
-  logger.debug('Bookshelf library cache invalidated');
-}
-
-/**
- * Get cache status for debugging
- */
-export function getCacheStatus(): {
-  isCached: boolean;
-  age: number | null;
-  count: number | null;
-} {
-  if (!libraryCache) {
-    return { isCached: false, age: null, count: null };
-  }
-
-  return {
-    isCached: true,
-    age: Date.now() - libraryCacheTimestamp,
-    count: libraryCache.length,
-  };
+  libraryFetchPromises.set(cacheKey, fetchPromise);
+  return fetchPromise;
 }

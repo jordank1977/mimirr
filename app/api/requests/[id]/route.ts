@@ -8,10 +8,14 @@ import {
 import { RequestService } from '@/lib/services/request.service'
 import { BookService } from '@/lib/services/book.service'
 import { BookshelfService } from '@/lib/services/bookshelf.service'
+import {
+  getInstanceConfig,
+  parseBookshelfInstance,
+} from '@/lib/services/bookshelf/instance-config'
 import { NotificationService } from '@/lib/services/notification.service'
 import { updateRequestSchema } from '@/lib/utils/validation'
 import { logger } from '@/lib/utils/logger'
-import { db, users, settings } from '@/lib/db'
+import { db, users } from '@/lib/db'
 import { eq } from 'drizzle-orm'
 
 export const dynamic = 'force-dynamic'
@@ -139,29 +143,16 @@ async function deleteHandler(
     if (book && requestData.status === 'pending') {
       const adminIds = await NotificationService.getAdminUserIds()
 
-      // Get quality profile name from Bookshelf
+      // Get quality profile name from target Bookshelf instance
       let qualityProfileName = 'Unknown'
       try {
-        // Get Bookshelf settings
-        const urlSetting = await db
-          .select()
-          .from(settings)
-          .where(eq(settings.key, 'bookshelf_url'))
-          .limit(1)
+        const targetInstance = parseBookshelfInstance(requestData.instance)
+        const instanceCfg = await getInstanceConfig(targetInstance)
 
-        const apiKeySetting = await db
-          .select()
-          .from(settings)
-          .where(eq(settings.key, 'bookshelf_api_key'))
-          .limit(1)
-
-        const bookshelfUrl = urlSetting[0]?.value
-        const bookshelfApiKey = apiKeySetting[0]?.value
-
-        if (bookshelfUrl && bookshelfApiKey) {
+        if (instanceCfg.configured) {
           const profiles = await BookshelfService.getQualityProfiles({
-            url: bookshelfUrl,
-            apiKey: bookshelfApiKey,
+            url: instanceCfg.url,
+            apiKey: instanceCfg.apiKey,
           })
           const profile = profiles.find((p) => p.id === requestData.qualityProfileId)
           if (profile) qualityProfileName = profile.name

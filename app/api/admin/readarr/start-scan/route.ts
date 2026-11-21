@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, syncJobs, settings } from '@/lib/db'
-import { inArray, eq } from 'drizzle-orm'
+import { db, syncJobs } from '@/lib/db'
+import { and, eq } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
-import { timingSafeCompare } from '@/lib/utils/crypto'
 import { ReadarrJobOrchestrator } from '@/lib/services/orchestrator.service'
+import {
+  getInstanceConfig,
+  INSTANCE_SETTINGS_MAP,
+  parseBookshelfInstance,
+} from '@/lib/services/bookshelf/instance-config'
 import { requireAdmin, AuthError } from '@/lib/middleware/auth.middleware'
 import { withLogging } from '@/lib/middleware/logging.middleware'
 
@@ -22,11 +26,38 @@ export const POST = withLogging(async function POST(request: NextRequest) {
       throw e
     }
 
-    // 2. Concurrency Lock
+    let body: { instance?: unknown } = {}
+    try {
+      body = await request.json()
+    } catch {
+      // Optional body
+    }
+
+    const instance = parseBookshelfInstance(
+      body?.instance ?? request.nextUrl.searchParams.get('instance')
+    )
+    const meta = INSTANCE_SETTINGS_MAP[instance]
+
+    // 2. Fetch Configuration (also ensures dual-instance schema)
+    const cfg = await getInstanceConfig(instance)
+
+    if (!cfg.configured) {
+      return NextResponse.json(
+        { error: `${meta.label} configuration missing. Cannot perform Baseline Sync.` },
+        { status: 500 }
+      )
+    }
+
+    const bookshelfConfig = {
+      url: cfg.url,
+      apiKey: cfg.apiKey,
+    }
+
+    // 3. Concurrency Lock per instance
     const activeJobs = await db
       .select()
       .from(syncJobs)
-      .where(eq(syncJobs.status, 'scanning'))
+      .where(and(eq(syncJobs.instance, instance), eq(syncJobs.status, 'scanning')))
       .limit(1)
 
     if (activeJobs.length > 0) {
@@ -36,7 +67,7 @@ export const POST = withLogging(async function POST(request: NextRequest) {
 
       // Fail-safe: Release lock if scanning for > 2 hours
       if (now - startedAt > 2 * 60 * 60 * 1000) {
-        logger.warn(`Stale sync job detected (ID: ${activeJob.id}). Clearing lock.`)
+        logger.warn(`Stale sync job detected (ID: ${activeJob.id}, instance: ${instance}). Clearing lock.`)
         await db.update(syncJobs)
           .set({
             status: 'error',
@@ -46,67 +77,36 @@ export const POST = withLogging(async function POST(request: NextRequest) {
           .where(eq(syncJobs.id, activeJob.id))
       } else {
         return NextResponse.json(
-          { error: 'A scan is already in progress.', jobId: activeJobs[0].id },
+          { error: `A ${meta.label} scan is already in progress.`, jobId: activeJobs[0].id },
           { status: 409 }
         )
       }
-    }
-
-    // 3. Fetch Configuration
-    const urlSetting = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'bookshelf_url'))
-      .limit(1)
-
-    const apiKeySetting = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'bookshelf_api_key'))
-      .limit(1)
-
-    const bookshelfUrl = urlSetting[0]?.value
-    const bookshelfApiKey = apiKeySetting[0]?.value
-
-    if (!bookshelfUrl || !bookshelfApiKey) {
-      return NextResponse.json(
-        { error: 'Bookshelf configuration missing. Cannot perform Baseline Sync.' },
-        { status: 500 }
-      )
-    }
-
-    const bookshelfConfig = {
-      url: bookshelfUrl,
-      apiKey: bookshelfApiKey,
     }
 
     // 4. Create new job
     const newJob = await db
       .insert(syncJobs)
       .values({
+        instance,
         status: 'scanning',
-        currentLogMessage: 'Initializing scan...',
+        currentLogMessage: `Initializing ${meta.label} scan...`,
       })
       .returning()
 
     const jobId = newJob[0].id
 
     // 5. Start Background Execution
-    // Do not await the orchestrator so we can return 202 Accepted immediately
-    // Next.js might kill the context, but in standalone mode or with edge functions,
-    // this can run asynchronously. For better Vercel support, waitUntil is used if available
-    // but standard Promises work for standalone nodes.
     const runOrchestrator = async () => {
-      await ReadarrJobOrchestrator.startJob(jobId, bookshelfConfig)
+      await ReadarrJobOrchestrator.startJob(jobId, bookshelfConfig, instance)
     }
 
     // Kick off in background
     runOrchestrator().catch((err) => {
-      logger.error('Unhandled error in background orchestrator', { error: err instanceof Error ? err.message : err })
+      logger.error('Unhandled error in background orchestrator', { instance, error: err instanceof Error ? err.message : err })
     })
 
     return NextResponse.json(
-      { success: true, message: 'Scan accepted and started in background.', jobId },
+      { success: true, instance, message: 'Scan accepted and started in background.', jobId },
       { status: 202 }
     )
   } catch (error) {

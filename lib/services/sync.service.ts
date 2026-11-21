@@ -1,7 +1,8 @@
-import { db, requests, users, qualityProfileConfigs, settings, bookCache, libraryBooks, syncJobs } from '@/lib/db'
-import { eq, and, sql, isNotNull, inArray, not } from 'drizzle-orm'
+import { db, requests, users, qualityProfileConfigs, bookCache, libraryBooks, syncJobs, type BookshelfInstance, type Request, type NewRequest } from '@/lib/db'
+import { eq, and, sql, inArray, not, ne } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
 import { BookshelfService } from './bookshelf.service'
+import { getConfiguredInstances } from './bookshelf/instance-config'
 import type { BookshelfConfig } from '@/types/bookshelf.types'
 import { formatCoverImageUrl } from '@/lib/utils/format-cover-image'
 
@@ -44,11 +45,16 @@ export class SyncService {
   /**
    * Get fallback quality profile ID
    */
-  private static async getFallbackQualityProfileId(): Promise<number> {
+  private static async getFallbackQualityProfileId(instance: BookshelfInstance = 'ebook'): Promise<number> {
     const profiles = await db
       .select()
       .from(qualityProfileConfigs)
-      .where(eq(qualityProfileConfigs.enabled, true))
+      .where(
+        and(
+          eq(qualityProfileConfigs.instance, instance),
+          eq(qualityProfileConfigs.enabled, true)
+        )
+      )
       .limit(1)
 
     if (profiles.length > 0) {
@@ -65,25 +71,25 @@ export class SyncService {
    * Implements the Hard Filter and Scorched Earth purge.
    */
   private static async normalizeLegacyStatuses(): Promise<void> {
-    const statusMap: Record<string, string> = {
-      'approved': 'processing',
-      'Available': 'available',
-      'Unreleased': 'unreleased',
-      'Requested': 'requested',
-      'Processing': 'processing',
-      'Pending': 'pending',
-      'Declined': 'declined',
-      'Error': 'error'
-    }
+    const statusMap: ReadonlyArray<readonly [string, Request['status']]> = [
+      ['approved', 'processing'],
+      ['Available', 'available'],
+      ['Unreleased', 'unreleased'],
+      ['Requested', 'pending'],
+      ['Processing', 'processing'],
+      ['Pending', 'pending'],
+      ['Declined', 'declined'],
+      ['Error', 'error']
+    ]
 
     try {
       let totalUpdated = 0
 
-      for (const [legacyStatus, newStatus] of Object.entries(statusMap)) {
+      for (const [legacyStatus, newStatus] of statusMap) {
         const result = await db
           .update(requests)
-          .set({ status: newStatus as any })
-          .where(eq(requests.status, legacyStatus as any))
+          .set({ status: newStatus })
+          .where(sql`${requests.status} = ${legacyStatus}`)
 
         totalUpdated += result.rowsAffected
       }
@@ -96,78 +102,72 @@ export class SyncService {
     }
   }
 
-  static async runBackgroundSync(): Promise<void> {
+  static async runBackgroundSync(targetInstance?: BookshelfInstance): Promise<void> {
     try {
-      logger.info('Starting scheduled background polling sync...')
+      logger.info('Starting scheduled background polling sync...', { targetInstance: targetInstance ?? 'all' })
 
-      // 1. Fetch Configuration
-      const urlSetting = await db
-        .select()
-        .from(settings)
-        .where(eq(settings.key, 'bookshelf_url'))
-        .limit(1)
+      // 1. Fetch configured instances
+      const configuredInstances = await getConfiguredInstances()
+      const instancesToSync = targetInstance
+        ? configuredInstances.filter((cfg) => cfg.instance === targetInstance)
+        : configuredInstances
 
-      const apiKeySetting = await db
-        .select()
-        .from(settings)
-        .where(eq(settings.key, 'bookshelf_api_key'))
-        .limit(1)
-
-      const bookshelfUrl = urlSetting[0]?.value
-      const bookshelfApiKey = apiKeySetting[0]?.value
-
-      if (!bookshelfUrl || !bookshelfApiKey) {
-        logger.warn('Bookshelf configuration missing. Skipping background sync.')
+      if (instancesToSync.length === 0) {
+        logger.warn('Bookshelf configuration missing. Skipping background sync.', { targetInstance: targetInstance ?? 'all' })
         return
       }
 
-      const bookshelfConfig = {
-        url: bookshelfUrl,
-        apiKey: bookshelfApiKey,
-      }
-
-      // 2. Concurrency Lock check
-      const activeJobs = await db
-        .select()
-        .from(syncJobs)
-        .where(eq(syncJobs.status, 'scanning'))
-        .limit(1)
-
-      if (activeJobs.length > 0) {
-        const activeJob = activeJobs[0]
-        const startedAt = new Date(activeJob.startedAt).getTime()
-        const now = Date.now()
-
-        // Fail-safe: Release lock if scanning for > 2 hours
-        if (now - startedAt > 2 * 60 * 60 * 1000) {
-          logger.warn(`Stale sync job detected (ID: ${activeJob.id}). Clearing lock.`)
-          await db.update(syncJobs)
-            .set({
-              status: 'error',
-              currentLogMessage: 'Job timed out after 2 hours.',
-              completedAt: new Date()
-            })
-            .where(eq(syncJobs.id, activeJob.id))
-        } else {
-          logger.info('A sync job is already running. Skipping scheduled sync.')
-          return
-        }
-      }
-
-      // 3. Create new job
-      const newJob = await db
-        .insert(syncJobs)
-        .values({
-          status: 'scanning',
-          currentLogMessage: 'Initializing background sync...',
-        })
-        .returning()
-
-      const jobId = newJob[0].id
-
-      // 4. Run Orchestrator (Library Baseline Sync)
       const { ReadarrJobOrchestrator } = await import('./orchestrator.service')
-      await ReadarrJobOrchestrator.startJob(jobId, bookshelfConfig)
+
+      for (const cfg of instancesToSync) {
+        const bookshelfConfig = {
+          url: cfg.url,
+          apiKey: cfg.apiKey,
+        }
+
+        // 2. Concurrency Lock check per instance
+        const activeJobs = await db
+          .select()
+          .from(syncJobs)
+          .where(and(eq(syncJobs.instance, cfg.instance), eq(syncJobs.status, 'scanning')))
+          .limit(1)
+
+        if (activeJobs.length > 0) {
+          const activeJob = activeJobs[0]
+          const startedAt = new Date(activeJob.startedAt).getTime()
+          const now = Date.now()
+
+          // Fail-safe: Release lock if scanning for > 2 hours
+          if (now - startedAt > 2 * 60 * 60 * 1000) {
+            logger.warn(`Stale sync job detected (ID: ${activeJob.id}, instance: ${cfg.instance}). Clearing lock.`)
+            await db.update(syncJobs)
+              .set({
+                status: 'error',
+                currentLogMessage: 'Job timed out after 2 hours.',
+                completedAt: new Date()
+              })
+              .where(eq(syncJobs.id, activeJob.id))
+          } else {
+            logger.info('A sync job is already running for instance. Skipping scheduled sync.', { instance: cfg.instance })
+            continue
+          }
+        }
+
+        // 3. Create new job
+        const newJob = await db
+          .insert(syncJobs)
+          .values({
+            instance: cfg.instance,
+            status: 'scanning',
+            currentLogMessage: `Initializing ${cfg.instance} background sync...`,
+          })
+          .returning()
+
+        const jobId = newJob[0].id
+
+        // 4. Run Orchestrator (Library Baseline Sync)
+        await ReadarrJobOrchestrator.startJob(jobId, bookshelfConfig, cfg.instance)
+      }
 
       // 5. Run Active Request Target Polling (Headless Sniper Poller)
       try {
@@ -190,8 +190,12 @@ export class SyncService {
     }
   }
 
-  static async reconcileWithReadarr(config: BookshelfConfig, jobId?: number): Promise<{ added: number, orphaned: number, purged: number }> {
-    logger.info('Starting Baseline Sync & Active State Reconciliation with Readarr')
+  static async reconcileWithReadarr(
+    config: BookshelfConfig,
+    jobId?: number,
+    instance: BookshelfInstance = 'ebook'
+  ): Promise<{ added: number, orphaned: number, purged: number }> {
+    logger.info('Starting Baseline Sync & Active State Reconciliation with Readarr', { instance })
 
     await this.normalizeLegacyStatuses()
     let addedCount = 0;
@@ -205,7 +209,7 @@ export class SyncService {
 
       // 1. Fetch bulk library and authors from Readarr
       const readarrAuthors = await BookshelfService.getLibraryAuthors(config)
-      const readarrLibrary = await ReadarrService.scanLocalLibrary()
+      const readarrLibrary = await ReadarrService.scanLocalLibrary(config)
 
       // Build author lookup map
       const authorMap = new Map<number, string>()
@@ -231,10 +235,11 @@ export class SyncService {
       // Ensure system user exists
       const systemUserId = await this.getSystemUserId()
 
-      // 2. Query Mimirr's requests table (only those tracking Readarr)
+      // 2. Query Mimirr's requests table (only those tracking this Readarr instance)
       const mimirrRequests = await db
         .select()
         .from(requests)
+        .where(eq(requests.instance, instance))
 
       const mimirrBookshelfIds = new Set<number>()
       const mimirrForeignIds = new Set<string>()
@@ -314,30 +319,43 @@ export class SyncService {
 
       // Execute Scorched Earth Purge (metadata caches)
       if (scorchForeignIds.size > 0) {
-        // Find which of these foreignIds are STILL being requested by REAL users
+        // Find which of these foreignIds are STILL being requested by REAL users (across all instances)
         const remainingRequests = await db
           .select({ bookId: requests.bookId, foreignBookId: requests.foreignBookId })
           .from(requests)
           .where(not(eq(requests.userId, systemUserId)))
+
+        const otherInstanceLibraryBooks = await db
+          .select({ foreignBookId: libraryBooks.foreignBookId })
+          .from(libraryBooks)
+          .where(ne(libraryBooks.instance, instance))
 
         const activeForeignIds = new Set<string>()
         for (const req of remainingRequests) {
           if (req.foreignBookId) activeForeignIds.add(String(req.foreignBookId))
           if (req.bookId) activeForeignIds.add(String(req.bookId))
         }
+        for (const lb of otherInstanceLibraryBooks) {
+          if (lb.foreignBookId) activeForeignIds.add(String(lb.foreignBookId))
+        }
 
-        // Filter out IDs that are still actively requested
+        // Filter out IDs that are still actively requested or owned in another instance
         const cacheIdsToPurge = Array.from(scorchForeignIds).filter(id => !activeForeignIds.has(id))
 
         if (cacheIdsToPurge.length > 0) {
           // Purge from bookCache
           await db.delete(bookCache).where(inArray(bookCache.id, cacheIdsToPurge))
 
-          // Purge from libraryBooks
-          await db.delete(libraryBooks).where(inArray(libraryBooks.foreignBookId, cacheIdsToPurge))
+          // Purge from libraryBooks for this instance
+          await db.delete(libraryBooks).where(
+            and(
+              eq(libraryBooks.instance, instance),
+              inArray(libraryBooks.foreignBookId, cacheIdsToPurge)
+            )
+          )
           purgedCount = cacheIdsToPurge.length;
 
-          logger.info(`Completed Scorched Earth Cache Purge: Deleted metadata for ${cacheIdsToPurge.length} file-less ghost books.`)
+          logger.info(`Completed Scorched Earth Cache Purge: Deleted metadata for ${cacheIdsToPurge.length} file-less ghost books.`, { instance })
         }
       }
 
@@ -371,6 +389,7 @@ export class SyncService {
         // Deduplicate: Prioritize the duplicate that has files ('available')
         if (!existing || status === 'available' || status === 'Available') {
            uniqueLibraryBooks.set(foreignBookId, {
+              instance,
               foreignBookId,
               status,
               bookshelfId: book.id,
@@ -380,10 +399,11 @@ export class SyncService {
         }
       }
 
-      // Purge deleted books from libraryBooks that no longer exist in Bookshelf
+      // Purge deleted books from libraryBooks that no longer exist in this Bookshelf instance
       const existingLibBooks = await db
         .select({ foreignBookId: libraryBooks.foreignBookId })
         .from(libraryBooks)
+        .where(eq(libraryBooks.instance, instance))
 
       const staleLibIds = existingLibBooks
         .filter(b => !uniqueLibraryBooks.has(b.foreignBookId))
@@ -393,9 +413,14 @@ export class SyncService {
         const chunkSize = 100
         for (let i = 0; i < staleLibIds.length; i += chunkSize) {
           const chunk = staleLibIds.slice(i, i + chunkSize)
-          await db.delete(libraryBooks).where(inArray(libraryBooks.foreignBookId, chunk))
+          await db.delete(libraryBooks).where(
+            and(
+              eq(libraryBooks.instance, instance),
+              inArray(libraryBooks.foreignBookId, chunk)
+            )
+          )
         }
-        logger.info(`Completed LibraryBooks Pruning: Removed ${staleLibIds.length} deleted books from libraryBooks cache.`)
+        logger.info(`Completed LibraryBooks Pruning: Removed ${staleLibIds.length} deleted books from libraryBooks cache.`, { instance })
       }
 
       const libraryBooksToUpsert = Array.from(uniqueLibraryBooks.values())
@@ -406,7 +431,7 @@ export class SyncService {
           for (let i = 0; i < libraryBooksToUpsert.length; i += chunkSize) {
             const chunk = libraryBooksToUpsert.slice(i, i + chunkSize)
             await db.insert(libraryBooks).values(chunk).onConflictDoUpdate({
-              target: libraryBooks.foreignBookId,
+              target: [libraryBooks.instance, libraryBooks.foreignBookId],
               set: {
                 status: sql`excluded.status`,
                 bookshelfId: sql`excluded.bookshelf_id`,
@@ -415,15 +440,15 @@ export class SyncService {
               }
             })
           }
-          logger.info(`Completed LibraryBooks Upsert: Synced ${libraryBooksToUpsert.length} books.`)
+          logger.info(`Completed LibraryBooks Upsert: Synced ${libraryBooksToUpsert.length} books.`, { instance })
         } catch (e) {
-          logger.error('Failed to upsert libraryBooks during Baseline Sync', { error: e })
+          logger.error('Failed to upsert libraryBooks during Baseline Sync', { instance, error: e })
         }
       }
 
       // 4. Diff: Ghost Import & Deep-Sync
       const ghostsToImport = []
-      const fallbackQualityProfileId = await this.getFallbackQualityProfileId()
+      const fallbackQualityProfileId = await this.getFallbackQualityProfileId(instance)
 
       const activityLog: string[] = []
       const logToActivity = async (msg: string) => {
@@ -448,7 +473,7 @@ export class SyncService {
           continue;
         }
 
-        let ghostStatus = 'unowned';
+        let ghostStatus: Request['status'] = 'processing';
         if (hasFiles) {
           ghostStatus = 'available';
         } else if (book.monitored) {
@@ -539,10 +564,10 @@ export class SyncService {
         if (legacyRequest) {
           // Backfill: Update the legacy request with the missing bookshelfId
           try {
-            const updateFields: any = {
+            const updateFields: Partial<NewRequest> = {
               bookshelfId: book.id,
               foreignBookId: foreignId,
-              status: ghostStatus as any
+              status: ghostStatus
             }
             if (legacyRequest.notes && legacyRequest.notes.includes('MIMIRR_MANUAL_INTERVENTION_REQUIRED')) {
               updateFields.notes = ''
@@ -564,12 +589,11 @@ export class SyncService {
           // If it's not in Mimirr's tracking set AND not a legacy request
           const addedDate = book.added ? new Date(book.added) : new Date()
 
-          // We're casting here because NewRequest expects a specific shape, but we are building it inline
-          // Ensure we don't violate DB constraints
-          const ghostRequest = {
+          const ghostRequest: NewRequest = {
             userId: systemUserId,
+            instance,
             bookId: foreignId, // Use foreignBookId as primary Mimirr ID for ghost imports
-            status: ghostStatus as any, // Reflect actual status
+            status: ghostStatus, // Reflect actual status
             qualityProfileId: book.qualityProfileId || fallbackQualityProfileId,
             bookshelfId: book.id,
             requestedAt: addedDate,

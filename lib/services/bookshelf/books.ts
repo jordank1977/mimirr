@@ -2,8 +2,8 @@ import { BookshelfConfig } from '@/types/bookshelf.types';
 import { fetchWithTimeout, apiGet, apiPost, apiPut } from './api';
 import { fetchLibraryWithCache } from './cache';
 import { logger } from '@/lib/utils/logger';
-import { db, libraryBooks } from '@/lib/db';
-import { eq, or, like } from 'drizzle-orm';
+import { db, libraryBooks, type BookshelfInstance } from '@/lib/db';
+import { and, eq, or, like } from 'drizzle-orm';
 import {
   getLibraryAuthors,
   getAuthorBooks,
@@ -44,7 +44,8 @@ export async function checkBookInLibrary(
   config: BookshelfConfig,
   foreignBookId: string,
   bookTitle: string,
-  authorName: string
+  authorName: string,
+  instance: BookshelfInstance = 'ebook'
 ): Promise<{
   exists: boolean
   status?: string
@@ -56,7 +57,12 @@ export async function checkBookInLibrary(
       const idMatch = await db
         .select()
         .from(libraryBooks)
-        .where(eq(libraryBooks.foreignBookId, foreignBookId))
+        .where(
+          and(
+            eq(libraryBooks.instance, instance),
+            eq(libraryBooks.foreignBookId, foreignBookId)
+          )
+        )
         .limit(1);
 
       if (idMatch.length > 0) {
@@ -65,6 +71,7 @@ export async function checkBookInLibrary(
             const liveBook = await apiGet<any>(config, `/api/v1/book/${idMatch[0].bookshelfId}`)
             if (liveBook && liveBook.id) {
               logger.debug('Book found in Bookshelf library (ID match)', {
+                instance,
                 foreignBookId,
                 status: idMatch[0].status,
                 bookshelfId: idMatch[0].bookshelfId,
@@ -79,12 +86,21 @@ export async function checkBookInLibrary(
           } catch (e: any) {
             if (e?.message?.includes('404')) {
               logger.info('Book not found in Bookshelf (404), purging stale entry from libraryBooks cache', {
+                instance,
                 foreignBookId,
                 bookshelfId: idMatch[0].bookshelfId,
               })
-              await db.delete(libraryBooks).where(eq(libraryBooks.foreignBookId, foreignBookId))
+              await db
+                .delete(libraryBooks)
+                .where(
+                  and(
+                    eq(libraryBooks.instance, instance),
+                    eq(libraryBooks.foreignBookId, foreignBookId)
+                  )
+                )
             } else {
               logger.debug('Book found in Bookshelf library cache (fallback on network error)', {
+                instance,
                 foreignBookId,
                 status: idMatch[0].status,
                 bookshelfId: idMatch[0].bookshelfId,
@@ -98,6 +114,7 @@ export async function checkBookInLibrary(
           }
         } else {
           logger.debug('Book found in Bookshelf library (ID match)', {
+            instance,
             foreignBookId,
             status: idMatch[0].status,
             bookshelfId: idMatch[0].bookshelfId,
@@ -122,7 +139,12 @@ export async function checkBookInLibrary(
       const fuzzyMatches = await db
         .select()
         .from(libraryBooks)
-        .where(like(libraryBooks.title, `%${normalizedTitle}%`))
+        .where(
+          and(
+            eq(libraryBooks.instance, instance),
+            like(libraryBooks.title, `%${normalizedTitle}%`)
+          )
+        )
 
       if (fuzzyMatches.length > 0) {
         const exactMatch = fuzzyMatches.find(book => {
@@ -140,6 +162,7 @@ export async function checkBookInLibrary(
               const liveBook = await apiGet<any>(config, `/api/v1/book/${finalMatch.bookshelfId}`)
               if (liveBook && liveBook.id) {
                 logger.debug('Book found in Bookshelf library (Fuzzy match)', {
+                  instance,
                   title: bookTitle,
                   authorName,
                   status: finalMatch.status,
@@ -155,10 +178,18 @@ export async function checkBookInLibrary(
             } catch (e: any) {
               if (e?.message?.includes('404')) {
                 logger.info('Fuzzy matched book not found in Bookshelf (404), purging stale entry from libraryBooks cache', {
+                  instance,
                   foreignBookId: finalMatch.foreignBookId,
                   bookshelfId: finalMatch.bookshelfId,
                 })
-                await db.delete(libraryBooks).where(eq(libraryBooks.foreignBookId, finalMatch.foreignBookId))
+                await db
+                  .delete(libraryBooks)
+                  .where(
+                    and(
+                      eq(libraryBooks.instance, instance),
+                      eq(libraryBooks.foreignBookId, finalMatch.foreignBookId)
+                    )
+                  )
               } else {
                 return {
                   exists: true,
@@ -169,6 +200,7 @@ export async function checkBookInLibrary(
             }
           } else {
             logger.debug('Book found in Bookshelf library (Fuzzy match)', {
+              instance,
               title: bookTitle,
               authorName,
               status: finalMatch.status,
@@ -186,6 +218,7 @@ export async function checkBookInLibrary(
     }
 
     logger.debug('Book not found in Bookshelf library', {
+      instance,
       foreignBookId,
       searchTitle: bookTitle,
       searchAuthor: authorName,
@@ -195,6 +228,7 @@ export async function checkBookInLibrary(
   } catch (error) {
     logger.error('Failed to check book in local library cache', {
       error,
+      instance,
       foreignBookId,
       bookTitle,
       authorName,

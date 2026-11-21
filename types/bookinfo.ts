@@ -71,6 +71,16 @@ export interface BookinfoBulkResponse {
   Authors: BookinfoAuthor[]
 }
 
+export type BookshelfInstance = 'ebook' | 'audiobook'
+
+export interface BookInstanceState {
+  mimirrState: 'Unowned' | 'Requested' | 'Processing' | 'Available' | 'Unreleased'
+  requestStatus?: 'pending' | 'approved' | 'declined' | 'available' | 'processing' | 'unreleased' | string
+  requestId?: number
+  qualityProfileId?: number
+  availableFormat?: string
+}
+
 // Simplified book type for our application
 export interface Book {
   id: string
@@ -97,6 +107,8 @@ export interface Book {
   availableFormat?: string
   foreignBookId?: string
   foreignAuthorId?: string
+  instance?: BookshelfInstance
+  instanceStates?: Record<BookshelfInstance, BookInstanceState>
 }
 
 // Author type for recommendations

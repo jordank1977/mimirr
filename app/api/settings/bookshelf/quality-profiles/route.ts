@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withLogging } from '@/lib/middleware/logging.middleware'
 import { requireAdmin, handleAuthError } from '@/lib/middleware/auth.middleware'
 import { BookshelfService } from '@/lib/services/bookshelf.service'
+import { parseBookshelfInstance } from '@/lib/services/bookshelf/instance-config'
 import { logger } from '@/lib/utils/logger'
 
 export const dynamic = 'force-dynamic'
@@ -13,9 +14,12 @@ async function getHandler(request: NextRequest) {
   try {
     await requireAdmin(request)
 
-    const configs = await BookshelfService.getQualityProfileConfigs()
+    const instance = parseBookshelfInstance(
+      request.nextUrl.searchParams.get('instance')
+    )
+    const configs = await BookshelfService.getQualityProfileConfigs(instance)
 
-    return NextResponse.json({ profiles: configs })
+    return NextResponse.json({ instance, profiles: configs })
   } catch (error) {
     if (error instanceof Error && error.message.includes('Authentication')) {
       return handleAuthError(error)
@@ -38,6 +42,9 @@ async function patchHandler(request: NextRequest) {
     const body = await request.json()
 
     const { profileId, enabled, orderIndex } = body
+    const instance = parseBookshelfInstance(
+      body.instance ?? request.nextUrl.searchParams.get('instance')
+    )
 
     if (!profileId) {
       return NextResponse.json(
@@ -50,7 +57,7 @@ async function patchHandler(request: NextRequest) {
     if (typeof enabled === 'boolean') updates.enabled = enabled
     if (typeof orderIndex === 'number') updates.orderIndex = orderIndex
 
-    await BookshelfService.updateQualityProfileConfig(profileId, updates)
+    await BookshelfService.updateQualityProfileConfig(profileId, updates, instance)
 
     return NextResponse.json({ success: true })
   } catch (error) {
@@ -75,6 +82,9 @@ async function postHandler(request: NextRequest) {
     const body = await request.json()
 
     const { orderedProfileIds } = body
+    const instance = parseBookshelfInstance(
+      body.instance ?? request.nextUrl.searchParams.get('instance')
+    )
 
     if (!Array.isArray(orderedProfileIds)) {
       return NextResponse.json(
@@ -83,7 +93,7 @@ async function postHandler(request: NextRequest) {
       )
     }
 
-    await BookshelfService.reorderQualityProfiles(orderedProfileIds)
+    await BookshelfService.reorderQualityProfiles(orderedProfileIds, instance)
 
     return NextResponse.json({ success: true })
   } catch (error) {

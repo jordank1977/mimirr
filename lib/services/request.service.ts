@@ -1,8 +1,9 @@
-import { db, requests, users, settings, libraryBooks, bookCache, qualityProfileConfigs, type Request, type NewRequest } from '@/lib/db'
-import { eq, and, desc, isNotNull, lt, sql, or, inArray } from 'drizzle-orm'
+import { db, requests, users, libraryBooks, bookCache, qualityProfileConfigs, type Request, type NewRequest, type BookshelfInstance } from '@/lib/db'
+import { eq, and, desc, sql, or, inArray } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
 import { BookService } from './book.service'
 import { BookshelfService } from './bookshelf.service'
+import { getInstanceConfig, parseBookshelfInstance } from './bookshelf/instance-config'
 import { NotificationService } from './notification.service'
 import { formatCoverImageUrl } from '@/lib/utils/format-cover-image'
 
@@ -38,12 +39,15 @@ export class RequestService {
     userId: number
     bookId: string
     qualityProfileId: number
+    instance?: BookshelfInstance
     notes?: string
     foreignAuthorId?: string
     foreignBookId?: string
   }): Promise<Request> {
     try {
-      // Check if user already has a pending/approved request for this book
+      const targetInstance = parseBookshelfInstance(data.instance)
+
+      // Check if user already has a pending request for this book and instance
       const existing = await db
         .select()
         .from(requests)
@@ -51,6 +55,7 @@ export class RequestService {
           and(
             eq(requests.userId, data.userId),
             eq(requests.bookId, data.bookId),
+            eq(requests.instance, targetInstance),
             eq(requests.status, 'pending')
           )
         )
@@ -78,6 +83,7 @@ export class RequestService {
         userId: data.userId,
         bookId: data.bookId,
         qualityProfileId: data.qualityProfileId,
+        instance: targetInstance,
         notes: data.notes,
         status: 'pending',
         requestedAt: new Date(),
@@ -92,6 +98,7 @@ export class RequestService {
         userId: data.userId,
         bookId: data.bookId,
         qualityProfileId: data.qualityProfileId,
+        instance: targetInstance,
         foreignAuthorId: result[0].foreignAuthorId,
         foreignBookId: result[0].foreignBookId,
       })
@@ -134,13 +141,19 @@ export class RequestService {
         .leftJoin(users, eq(requests.userId, users.id))
         .leftJoin(
           qualityProfileConfigs,
-          eq(requests.qualityProfileId, qualityProfileConfigs.profileId)
+          and(
+            eq(requests.qualityProfileId, qualityProfileConfigs.profileId),
+            eq(requests.instance, qualityProfileConfigs.instance)
+          )
         )
         .leftJoin(
           libraryBooks,
-          or(
-            eq(requests.foreignBookId, libraryBooks.foreignBookId),
-            eq(requests.bookId, libraryBooks.foreignBookId)
+          and(
+            eq(requests.instance, libraryBooks.instance),
+            or(
+              eq(requests.foreignBookId, libraryBooks.foreignBookId),
+              eq(requests.bookId, libraryBooks.foreignBookId)
+            )
           )
         )
         .where(eq(requests.userId, userId))
@@ -199,13 +212,19 @@ export class RequestService {
         .leftJoin(users, eq(requests.userId, users.id))
         .leftJoin(
           qualityProfileConfigs,
-          eq(requests.qualityProfileId, qualityProfileConfigs.profileId)
+          and(
+            eq(requests.qualityProfileId, qualityProfileConfigs.profileId),
+            eq(requests.instance, qualityProfileConfigs.instance)
+          )
         )
         .leftJoin(
           libraryBooks,
-          or(
-            eq(requests.foreignBookId, libraryBooks.foreignBookId),
-            eq(requests.bookId, libraryBooks.foreignBookId)
+          and(
+            eq(requests.instance, libraryBooks.instance),
+            or(
+              eq(requests.foreignBookId, libraryBooks.foreignBookId),
+              eq(requests.bookId, libraryBooks.foreignBookId)
+            )
           )
         )
         .orderBy(desc(requests.requestedAt))
@@ -337,12 +356,17 @@ export class RequestService {
    */
   static async hasUserRequestedBook(
     userId: number,
-    bookId: string
+    bookId: string,
+    instance?: BookshelfInstance
   ): Promise<boolean> {
+    const condition = instance
+      ? and(eq(requests.userId, userId), eq(requests.bookId, bookId), eq(requests.instance, instance))
+      : and(eq(requests.userId, userId), eq(requests.bookId, bookId))
+
     const result = await db
       .select()
       .from(requests)
-      .where(and(eq(requests.userId, userId), eq(requests.bookId, bookId)))
+      .where(condition)
       .limit(1)
 
     return result.length > 0
@@ -358,18 +382,18 @@ export class RequestService {
     title: string
     authorName: string
     qualityProfileId: number
+    instance?: BookshelfInstance
     notes?: string
     monitoringOption: 'specificBook'
   }): Promise<Request> {
     try {
-      // For Only This Book requests, we need to create a new book entry first
-      // In a real implementation, you'd want to integrate with a book database or API
-      // Here we'll simulate the process by creating a request that tracks the foreign identifiers
-      
+      const targetInstance = parseBookshelfInstance(data.instance)
+
       const newRequest: NewRequest = {
         userId: data.userId,
         bookId: data.foreignBookId, // Using foreign ID as bookId for now (this would be a proper book ID in production)
         qualityProfileId: data.qualityProfileId,
+        instance: targetInstance,
         notes: data.notes,
         status: 'pending',
         requestedAt: new Date(),
@@ -384,6 +408,7 @@ export class RequestService {
         requestId: result[0].id,
         userId: data.userId,
         foreignBookId: data.foreignBookId,
+        instance: targetInstance,
         title: data.title,
         authorName: data.authorName,
       })
@@ -398,9 +423,12 @@ export class RequestService {
   /**
    * Sync Readarr library to local mirror table
    */
-  static async syncReadarrLibrary(bookshelfConfig: { url: string; apiKey: string }): Promise<void> {
+  static async syncReadarrLibrary(
+    bookshelfConfig: { url: string; apiKey: string },
+    instance: BookshelfInstance = 'ebook'
+  ): Promise<void> {
     try {
-      logger.debug('Starting Readarr library sync')
+      logger.debug('Starting Readarr library sync', { instance })
       
       // Make GET request to Readarr's book endpoint
       const baseUrl = bookshelfConfig.url.replace(/\/$/, '')
@@ -429,6 +457,7 @@ export class RequestService {
         const status = book.monitored && hasFiles ? 'available' : 'monitored'
         
         return {
+          instance,
           foreignBookId,
           status,
           bookshelfId: book.id,
@@ -443,6 +472,7 @@ export class RequestService {
           const existingLibBooks = await db
             .select({ foreignBookId: libraryBooks.foreignBookId })
             .from(libraryBooks)
+            .where(eq(libraryBooks.instance, instance))
 
           const mappedIds = new Set(mappedData.map((d: any) => d.foreignBookId))
           const staleLibIds = existingLibBooks
@@ -453,14 +483,21 @@ export class RequestService {
             const chunkSize = 100
             for (let i = 0; i < staleLibIds.length; i += chunkSize) {
               const chunk = staleLibIds.slice(i, i + chunkSize)
-              await db.delete(libraryBooks).where(inArray(libraryBooks.foreignBookId, chunk))
+              await db
+                .delete(libraryBooks)
+                .where(
+                  and(
+                    eq(libraryBooks.instance, instance),
+                    inArray(libraryBooks.foreignBookId, chunk)
+                  )
+                )
             }
           }
 
           await db.insert(libraryBooks)
             .values(mappedData)
             .onConflictDoUpdate({
-              target: libraryBooks.foreignBookId,
+              target: [libraryBooks.instance, libraryBooks.foreignBookId],
               set: {
                 status: sql`excluded.status`,
                 bookshelfId: sql`excluded.bookshelf_id`,
@@ -469,13 +506,13 @@ export class RequestService {
               }
             })
         } catch (dbError: any) {
-          logger.error('Database constraint error during library sync', { error: dbError });
+          logger.error('Database constraint error during library sync', { instance, error: dbError });
           // If we hit a constraint error during bulk insert, try one-by-one to isolate failures
           let successCount = 0;
           for (const item of mappedData) {
              try {
                 await db.insert(libraryBooks).values([item]).onConflictDoUpdate({
-                   target: libraryBooks.foreignBookId,
+                   target: [libraryBooks.instance, libraryBooks.foreignBookId],
                    set: {
                      status: sql`excluded.status`,
                      bookshelfId: sql`excluded.bookshelf_id`,
@@ -486,16 +523,18 @@ export class RequestService {
                 successCount++;
              } catch (singleError: any) {
                 logger.error('Failed to sync individual library book', {
+                   instance,
                    foreignBookId: item.foreignBookId,
                    error: singleError.message
                 });
              }
           }
-          logger.warn(`Recovered ${successCount}/${mappedData.length} records via fallback sync`);
+          logger.warn(`Recovered ${successCount}/${mappedData.length} records via fallback sync`, { instance });
         }
       }
 
       logger.debug('Readarr library sync completed', {
+        instance,
         totalBooks: books.length,
         synced: mappedData.length,
       })
@@ -524,30 +563,19 @@ export class RequestService {
     try {
       logger.trace('Target Polling execution started')
 
-      // Get Bookshelf config from database
-      const urlSetting = await db
-        .select()
-        .from(settings)
-        .where(eq(settings.key, 'bookshelf_url'))
-        .limit(1)
-
-      const apiKeySetting = await db
-        .select()
-        .from(settings)
-        .where(eq(settings.key, 'bookshelf_api_key'))
-        .limit(1)
-
-      const bookshelfUrl = urlSetting[0]?.value
-      const bookshelfApiKey = apiKeySetting[0]?.value
-
-      if (!bookshelfUrl || !bookshelfApiKey) {
-        logger.warn('Bookshelf not configured, skipping poll')
-        return { checked: 0, updated: 0, errors: 0, details: [] }
+      // Get Bookshelf configs for both instances from database
+      const [ebookConfig, audiobookConfig] = await Promise.all([
+        getInstanceConfig('ebook'),
+        getInstanceConfig('audiobook'),
+      ])
+      const configsByInstance = {
+        ebook: ebookConfig,
+        audiobook: audiobookConfig,
       }
 
-      const bookshelfConfig = {
-        url: bookshelfUrl,
-        apiKey: bookshelfApiKey,
+      if (!ebookConfig.configured && !audiobookConfig.configured) {
+        logger.warn('Bookshelf not configured, skipping poll')
+        return { checked: 0, updated: 0, errors: 0, details: [] }
       }
 
       // Get active requests (pending, processing, approved, downloading, error)
@@ -587,6 +615,20 @@ export class RequestService {
 
       // Poll each request
       for (const request of requestsToPoll) {
+        const reqInstance = parseBookshelfInstance(request.instance)
+        const activeConfig = configsByInstance[reqInstance]
+        if (!activeConfig.configured) {
+          logger.debug('Target Bookshelf instance not configured for request, skipping poll', {
+            requestId: request.id,
+            instance: reqInstance,
+          })
+          continue
+        }
+        const bookshelfConfig = {
+          url: activeConfig.url,
+          apiKey: activeConfig.apiKey,
+        }
+
         checked++
 
         // Phase One: Stranded 'Pending' Reconciliation
@@ -677,7 +719,7 @@ export class RequestService {
                        authorName = (book.author as any).name || (book.author as any).authorName || '';
                    }
 
-                   const fuzzyMatch = await BookshelfService.checkBookInLibrary(bookshelfConfig, searchForeignId, book.title, authorName);
+                   const fuzzyMatch = await BookshelfService.checkBookInLibrary(bookshelfConfig, searchForeignId, book.title, authorName, reqInstance);
 
                    if (fuzzyMatch.exists && fuzzyMatch.bookshelfId) {
                       currentBookshelfId = fuzzyMatch.bookshelfId;
@@ -813,14 +855,9 @@ export class RequestService {
             // Get quality profile name from Bookshelf
             let qualityProfileName = 'Unknown'
             try {
-              if (bookshelfUrl && bookshelfApiKey) {
-                const profiles = await BookshelfService.getQualityProfiles({
-                  url: bookshelfUrl,
-                  apiKey: bookshelfApiKey,
-                })
-                const profile = profiles.find((p) => p.id === request.qualityProfileId)
-                if (profile) qualityProfileName = profile.name
-              }
+              const profiles = await BookshelfService.getQualityProfiles(bookshelfConfig)
+              const profile = profiles.find((p) => p.id === request.qualityProfileId)
+              if (profile) qualityProfileName = profile.name
             } catch (error) {
               logger.error('Failed to fetch quality profile', { error: error instanceof Error ? error.message : error })
             }

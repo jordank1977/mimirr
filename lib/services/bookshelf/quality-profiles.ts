@@ -1,6 +1,7 @@
 import { logger } from '@/lib/utils/logger'
-import { db, qualityProfileConfigs } from '@/lib/db'
-import { eq } from 'drizzle-orm'
+import { db, qualityProfileConfigs, type BookshelfInstance } from '@/lib/db'
+import { ensureDualInstanceSchema } from '@/lib/db/ensure-dual-instance-schema'
+import { and, eq, inArray } from 'drizzle-orm'
 import type { BookshelfConfig, QualityProfile } from '@/types/bookshelf.types'
 import { apiGet } from './api'
 
@@ -30,19 +31,24 @@ export async function getQualityProfiles(
  * Sync quality profiles from Bookshelf to local database
  * Creates/updates profile configs, maintains order for new profiles
  */
-export async function syncQualityProfiles(config: BookshelfConfig): Promise<void> {
+export async function syncQualityProfiles(
+  config: BookshelfConfig,
+  instance: BookshelfInstance = 'ebook'
+): Promise<void> {
   try {
+    await ensureDualInstanceSchema()
     const profiles = await getQualityProfiles(config)
 
     if (!Array.isArray(profiles) || profiles.length === 0) {
-      logger.warn('No quality profiles found to sync')
+      logger.warn('No quality profiles found to sync', { instance })
       return
     }
 
-    // Get existing configs to determine next order index
+    // Get existing configs for this instance to determine next order index
     const existingConfigs = await db
       .select()
       .from(qualityProfileConfigs)
+      .where(eq(qualityProfileConfigs.instance, instance))
       .orderBy(qualityProfileConfigs.orderIndex)
 
     const existingIds = new Set(existingConfigs.map(c => c.profileId))
@@ -60,11 +66,17 @@ export async function syncQualityProfiles(config: BookshelfConfig): Promise<void
             profileName: profile.name,
             updatedAt: new Date()
           })
-          .where(eq(qualityProfileConfigs.profileId, profile.id))
+          .where(
+            and(
+              eq(qualityProfileConfigs.instance, instance),
+              eq(qualityProfileConfigs.profileId, profile.id)
+            )
+          )
       } else {
         // Insert new profile with next order index
         maxOrderIndex++
         await db.insert(qualityProfileConfigs).values({
+          instance,
           profileId: profile.id,
           profileName: profile.name,
           enabled: true,
@@ -75,9 +87,9 @@ export async function syncQualityProfiles(config: BookshelfConfig): Promise<void
       }
     }
 
-    logger.info('Quality profiles synced', { count: profiles.length })
+    logger.info('Quality profiles synced', { instance, count: profiles.length })
   } catch (error) {
-    logger.error('Failed to sync quality profiles', { error: error instanceof Error ? error.message : error })
+    logger.error('Failed to sync quality profiles', { instance, error: error instanceof Error ? error.message : error })
     throw error
   }
 }
@@ -85,16 +97,18 @@ export async function syncQualityProfiles(config: BookshelfConfig): Promise<void
 /**
  * Get all quality profile configurations (for admin management)
  */
-export async function getQualityProfileConfigs() {
+export async function getQualityProfileConfigs(instance: BookshelfInstance = 'ebook') {
   try {
+    await ensureDualInstanceSchema()
     const configs = await db
       .select()
       .from(qualityProfileConfigs)
+      .where(eq(qualityProfileConfigs.instance, instance))
       .orderBy(qualityProfileConfigs.orderIndex)
 
     return configs
   } catch (error) {
-    logger.error('Failed to get quality profile configs', { error: error instanceof Error ? error.message : error })
+    logger.error('Failed to get quality profile configs', { instance, error: error instanceof Error ? error.message : error })
     return []
   }
 }
@@ -102,17 +116,37 @@ export async function getQualityProfileConfigs() {
 /**
  * Get enabled quality profiles in order (for request form dropdown)
  */
-export async function getEnabledQualityProfiles() {
+export async function getEnabledQualityProfiles(allowedInstances?: BookshelfInstance[]) {
   try {
+    await ensureDualInstanceSchema()
+    if (allowedInstances && allowedInstances.length === 0) {
+      return []
+    }
+
+    const whereClause = allowedInstances
+      ? and(
+          eq(qualityProfileConfigs.enabled, true),
+          inArray(qualityProfileConfigs.instance, allowedInstances)
+        )
+      : eq(qualityProfileConfigs.enabled, true)
+
     const configs = await db
       .select()
       .from(qualityProfileConfigs)
-      .where(eq(qualityProfileConfigs.enabled, true))
+      .where(whereClause)
       .orderBy(qualityProfileConfigs.orderIndex)
 
-    return configs.map(c => ({
+    const sorted = [...configs].sort((a, b) => {
+      if (a.instance !== b.instance) {
+        return a.instance === 'ebook' ? -1 : 1
+      }
+      return a.orderIndex - b.orderIndex
+    })
+
+    return sorted.map(c => ({
       id: c.profileId,
       name: c.profileName,
+      instance: c.instance,
     }))
   } catch (error) {
     logger.error('Failed to get enabled quality profiles', { error: error instanceof Error ? error.message : error })
@@ -125,17 +159,24 @@ export async function getEnabledQualityProfiles() {
  */
 export async function updateQualityProfileConfig(
   profileId: number,
-  updates: { enabled?: boolean; orderIndex?: number }
+  updates: { enabled?: boolean; orderIndex?: number },
+  instance: BookshelfInstance = 'ebook'
 ) {
   try {
+    await ensureDualInstanceSchema()
     await db
       .update(qualityProfileConfigs)
       .set({ ...updates, updatedAt: new Date() })
-      .where(eq(qualityProfileConfigs.profileId, profileId))
+      .where(
+        and(
+          eq(qualityProfileConfigs.instance, instance),
+          eq(qualityProfileConfigs.profileId, profileId)
+        )
+      )
 
-    logger.info('Quality profile config updated', { profileId, updates })
+    logger.info('Quality profile config updated', { instance, profileId, updates })
   } catch (error) {
-    logger.error('Failed to update quality profile config', { error: error instanceof Error ? error.message : error, profileId })
+    logger.error('Failed to update quality profile config', { error: error instanceof Error ? error.message : error, instance, profileId })
     throw error
   }
 }
@@ -143,19 +184,28 @@ export async function updateQualityProfileConfig(
 /**
  * Reorder quality profiles
  */
-export async function reorderQualityProfiles(orderedProfileIds: number[]) {
+export async function reorderQualityProfiles(
+  orderedProfileIds: number[],
+  instance: BookshelfInstance = 'ebook'
+) {
   try {
+    await ensureDualInstanceSchema()
     // Update each profile's orderIndex based on position in array
     for (let i = 0; i < orderedProfileIds.length; i++) {
       await db
         .update(qualityProfileConfigs)
         .set({ orderIndex: i, updatedAt: new Date() })
-        .where(eq(qualityProfileConfigs.profileId, orderedProfileIds[i]))
+        .where(
+          and(
+            eq(qualityProfileConfigs.instance, instance),
+            eq(qualityProfileConfigs.profileId, orderedProfileIds[i])
+          )
+        )
     }
 
-    logger.info('Quality profiles reordered', { count: orderedProfileIds.length })
+    logger.info('Quality profiles reordered', { instance, count: orderedProfileIds.length })
   } catch (error) {
-    logger.error('Failed to reorder quality profiles', { error: error instanceof Error ? error.message : error })
+    logger.error('Failed to reorder quality profiles', { instance, error: error instanceof Error ? error.message : error })
     throw error
   }
 }

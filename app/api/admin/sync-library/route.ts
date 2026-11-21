@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { settings } from '@/lib/db/schema';
-import { eq } from 'drizzle-orm';
 import { SyncService } from '@/lib/services/sync.service';
+import {
+  getInstanceConfig,
+  INSTANCE_SETTINGS_MAP,
+  parseBookshelfInstance,
+} from '@/lib/services/bookshelf/instance-config';
 import { logger } from '@/lib/utils/logger';
 import { withLogging } from '@/lib/middleware/logging.middleware';
 import { requireAdmin, AuthError } from '@/lib/middleware/auth.middleware';
@@ -24,42 +26,35 @@ export const POST = withLogging(async function POST(request: NextRequest) {
       throw e
     }
 
+    const instance = parseBookshelfInstance(
+      request.nextUrl.searchParams.get('instance')
+    );
+    const meta = INSTANCE_SETTINGS_MAP[instance];
+
     // Fetch configuration for BookshelfService
-    const urlSetting = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'bookshelf_url'))
-      .limit(1);
+    const cfg = await getInstanceConfig(instance);
 
-    const apiKeySetting = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'bookshelf_api_key'))
-      .limit(1);
-
-    const bookshelfUrl = urlSetting[0]?.value;
-    const bookshelfApiKey = apiKeySetting[0]?.value;
-
-    if (!bookshelfUrl || !bookshelfApiKey) {
+    if (!cfg.configured) {
       return NextResponse.json(
-        { error: 'Bookshelf configuration missing. Cannot perform Baseline Sync.' },
+        { error: `${meta.label} configuration missing. Cannot perform Baseline Sync.` },
         { status: 500 }
       );
     }
 
-    logger.debug('Triggering manual Baseline Sync');
+    logger.debug('Triggering manual Baseline Sync', { instance });
 
     const bookshelfConfig = {
-      url: bookshelfUrl,
-      apiKey: bookshelfApiKey,
+      url: cfg.url,
+      apiKey: cfg.apiKey,
     };
 
     // Execute the detached heavy sync
-    const report = await SyncService.reconcileWithReadarr(bookshelfConfig);
+    const report = await SyncService.reconcileWithReadarr(bookshelfConfig, undefined, instance);
 
     return NextResponse.json({
       success: true,
-      message: `Baseline Sync and Historical Reconciliation completed successfully. Added ${report.added} ghosts, removed ${report.orphaned} orphans, purged ${report.purged} metadata caches.`
+      instance,
+      message: `Baseline Sync (${meta.shortLabel}) and Historical Reconciliation completed successfully. Added ${report.added} ghosts, removed ${report.orphaned} orphans, purged ${report.purged} metadata caches.`
     });
 
   } catch (error) {

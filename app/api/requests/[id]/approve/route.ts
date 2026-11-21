@@ -4,8 +4,13 @@ import { requireAdmin, handleAuthError } from '@/lib/middleware/auth.middleware'
 import { RequestService } from '@/lib/services/request.service'
 import { BookService } from '@/lib/services/book.service'
 import { BookshelfService } from '@/lib/services/bookshelf.service'
+import {
+  getInstanceConfig,
+  INSTANCE_SETTINGS_MAP,
+  parseBookshelfInstance,
+} from '@/lib/services/bookshelf/instance-config'
 import { NotificationService } from '@/lib/services/notification.service'
-import { db, settings, users } from '@/lib/db'
+import { db, users } from '@/lib/db'
 import { eq } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
 
@@ -50,24 +55,18 @@ async function postHandler(
       return NextResponse.json({ error: 'Book not found' }, { status: 404 })
     }
 
-    // Get Bookshelf settings
-    const urlSetting = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'bookshelf_url'))
-      .limit(1)
+    // Get target Bookshelf settings based on request's instance
+    const targetInstance = parseBookshelfInstance(existingRequest.instance)
+    const instanceMeta = INSTANCE_SETTINGS_MAP[targetInstance]
+    const instanceCfg = await getInstanceConfig(targetInstance)
+    const bookshelfUrl = instanceCfg.url
+    const bookshelfApiKey = instanceCfg.apiKey
 
-    const apiKeySetting = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.key, 'bookshelf_api_key'))
-      .limit(1)
-
-    const bookshelfUrl = urlSetting[0]?.value
-    const bookshelfApiKey = apiKeySetting[0]?.value
-
-    if (!bookshelfUrl || !bookshelfApiKey) {
-      logger.warn('Bookshelf not configured, approving request without sending to Bookshelf')
+    if (!instanceCfg.configured) {
+      logger.warn(`${instanceMeta.label} not configured, approving request without sending to Bookshelf`, {
+        requestId,
+        instance: targetInstance,
+      })
       const updatedRequest = await RequestService.updateRequest(requestId, {
         status: 'approved',
         processedBy: user.userId,

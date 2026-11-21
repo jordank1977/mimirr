@@ -12,7 +12,6 @@ import type { BookshelfConfig, QualityProfile } from '@/types/bookshelf.types'
 import * as BooksAPI from './bookshelf/books'
 import * as AuthorsAPI from './bookshelf/authors'
 import * as QualityProfilesAPI from './bookshelf/quality-profiles'
-import * as CacheAPI from './bookshelf/cache'
 
 export class BookshelfService {
   // ============================================================
@@ -23,6 +22,9 @@ export class BookshelfService {
    * Test connection to Bookshelf
    */
   static async testConnection(config: BookshelfConfig): Promise<boolean> {
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 8000)
+
     try {
       const cleanUrl = config.url.replace(/\/$/, '')
       logger.trace('Testing connection to Bookshelf API', { url: cleanUrl })
@@ -30,6 +32,7 @@ export class BookshelfService {
         headers: {
           'X-Api-Key': config.apiKey,
         },
+        signal: controller.signal,
       })
 
       logger.trace('Bookshelf API connection response', { url: cleanUrl, status: response.status })
@@ -46,6 +49,8 @@ export class BookshelfService {
     } catch (error) {
       logger.error('Bookshelf connection test failed', { error: error instanceof Error ? error.message : error })
       return false
+    } finally {
+      clearTimeout(timeoutId)
     }
   }
 
@@ -68,9 +73,6 @@ export class BookshelfService {
   // ============================================================
 
   static getLibraryAuthors = AuthorsAPI.getLibraryAuthors
-  static lookupAuthor = AuthorsAPI.lookupAuthor
-  static addAuthor = AuthorsAPI.addAuthor
-  static refreshAuthor = AuthorsAPI.refreshAuthor
   static getAuthorBooks = AuthorsAPI.getAuthorBooks
 
   // ============================================================
@@ -83,13 +85,6 @@ export class BookshelfService {
   static getEnabledQualityProfiles = QualityProfilesAPI.getEnabledQualityProfiles
   static updateQualityProfileConfig = QualityProfilesAPI.updateQualityProfileConfig
   static reorderQualityProfiles = QualityProfilesAPI.reorderQualityProfiles
-
-  // ============================================================
-  // Cache API (delegated to ./bookshelf/cache.ts)
-  // ============================================================
-
-  static invalidateLibraryCache = CacheAPI.invalidateLibraryCache
-  static getCacheStatus = CacheAPI.getCacheStatus
 }
 
 // ============================================================

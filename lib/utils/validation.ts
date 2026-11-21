@@ -23,10 +23,17 @@ export const registerSchema = z.object({
   displayName: z.string().max(100).optional(),
 })
 
+// Instance schema
+export const bookshelfInstanceSchema = z
+  .enum(['ebook', 'audiobook'])
+  .optional()
+  .default('ebook')
+
 // Request schemas
 export const createRequestSchema = z.object({
   bookId: z.string().min(1, 'Book ID is required'),
   qualityProfileId: z.number().int().positive('Quality profile ID is required'),
+  instance: bookshelfInstanceSchema,
   notes: z.string().max(500).optional(),
   foreignAuthorId: z.string().optional(),
   foreignBookId: z.string().optional(),
@@ -39,6 +46,7 @@ export const createOnlyThisBookRequestSchema = z.object({
   authorName: z.string().min(1, 'Author name is required'),
   monitoringOption: z.literal('specificBook'),
   qualityProfileId: z.number().int().positive('Quality profile ID is required'),
+  instance: bookshelfInstanceSchema,
   notes: z.string().max(500).optional(),
 })
 
@@ -70,8 +78,9 @@ export function sanitizeBookshelfUrl(rawUrl: string): string {
 // Settings schemas
 export const bookshelfSettingsSchema = z.object({
   url: z.string().url('Invalid URL').transform(sanitizeBookshelfUrl),
-  // Optional: when omitted/blank, routes fall back to the stored bookshelf_api_key
+  // Optional: when omitted/blank, routes fall back to the stored API key for the target instance
   apiKey: z.string().optional(),
+  instance: bookshelfInstanceSchema,
 })
 
 export const bookloreSettingsSchema = z.object({
