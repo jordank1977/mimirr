@@ -613,9 +613,89 @@ export class RequestService {
         logger.error('Failed to pre-fetch books for polling', { error: prefetchError })
       }
 
+      // Cache opposite-instance library fetches for the duration of this polling cycle
+      const instanceLibraryCache = new Map<BookshelfInstance, any[]>()
+      const getLibraryForInstance = async (inst: BookshelfInstance): Promise<any[]> => {
+        if (instanceLibraryCache.has(inst)) {
+          return instanceLibraryCache.get(inst)!
+        }
+        const cfg = configsByInstance[inst]
+        if (!cfg.configured) {
+          instanceLibraryCache.set(inst, [])
+          return []
+        }
+        const lib = await BookshelfService.getLibraryBooks({ url: cfg.url, apiKey: cfg.apiKey })
+        instanceLibraryCache.set(inst, lib)
+        return lib
+      }
+
+      const tryRehomeToOtherInstance = async (
+        req: typeof requestsToPoll[number],
+        fromInstance: BookshelfInstance,
+        foreignId: string
+      ): Promise<{
+        rehomed: true
+        instance: BookshelfInstance
+        bookshelfId: number
+        qualityProfileId: number
+        config: { url: string; apiKey: string }
+      } | { rehomed: false }> => {
+        const otherInstance: BookshelfInstance = fromInstance === 'ebook' ? 'audiobook' : 'ebook'
+        const otherCfg = configsByInstance[otherInstance]
+        if (!otherCfg.configured || !foreignId) {
+          return { rehomed: false }
+        }
+        try {
+          const otherBooks = await getLibraryForInstance(otherInstance)
+          const matchedOnOther = otherBooks.find(
+            (b: any) => String(b.foreignBookId) === String(foreignId)
+          )
+          if (matchedOnOther && matchedOnOther.id) {
+            const updatedQualityProfileId =
+              typeof matchedOnOther.qualityProfileId === 'number' && matchedOnOther.qualityProfileId > 0
+                ? matchedOnOther.qualityProfileId
+                : req.qualityProfileId
+
+            await db
+              .update(requests)
+              .set({
+                instance: otherInstance,
+                bookshelfId: matchedOnOther.id,
+                qualityProfileId: updatedQualityProfileId,
+                notes: null,
+              })
+              .where(eq(requests.id, req.id))
+
+            logger.info('Re-homed request to opposite Bookshelf instance during polling', {
+              requestId: req.id,
+              fromInstance,
+              toInstance: otherInstance,
+              newBookshelfId: matchedOnOther.id,
+              foreignBookId: foreignId,
+            })
+
+            return {
+              rehomed: true,
+              instance: otherInstance,
+              bookshelfId: matchedOnOther.id,
+              qualityProfileId: updatedQualityProfileId,
+              config: { url: otherCfg.url, apiKey: otherCfg.apiKey },
+            }
+          }
+        } catch (rehomeErr) {
+          logger.error('Failed cross-instance re-home check during polling', {
+            requestId: req.id,
+            fromInstance,
+            toInstance: otherInstance,
+            error: rehomeErr instanceof Error ? rehomeErr.message : rehomeErr,
+          })
+        }
+        return { rehomed: false }
+      }
+
       // Poll each request
       for (const request of requestsToPoll) {
-        const reqInstance = parseBookshelfInstance(request.instance)
+        let reqInstance = parseBookshelfInstance(request.instance)
         const activeConfig = configsByInstance[reqInstance]
         if (!activeConfig.configured) {
           logger.debug('Target Bookshelf instance not configured for request, skipping poll', {
@@ -624,7 +704,7 @@ export class RequestService {
           })
           continue
         }
-        const bookshelfConfig = {
+        let bookshelfConfig = {
           url: activeConfig.url,
           apiKey: activeConfig.apiKey,
         }
@@ -739,6 +819,17 @@ export class RequestService {
              }
           }
 
+          if (!currentBookshelfId && searchForeignId) {
+            const rehomeResult = await tryRehomeToOtherInstance(request, reqInstance, searchForeignId)
+            if (rehomeResult.rehomed) {
+              reqInstance = rehomeResult.instance
+              currentBookshelfId = rehomeResult.bookshelfId
+              request.bookshelfId = rehomeResult.bookshelfId
+              request.qualityProfileId = rehomeResult.qualityProfileId
+              bookshelfConfig = rehomeResult.config
+            }
+          }
+
           if (!currentBookshelfId) {
              logger.debug(`Skipping poll for request ${request.id} - no bookshelfId and self-heal failed`)
 
@@ -767,12 +858,35 @@ export class RequestService {
 
           // Check status in Bookshelf
           // Use foreignBookId if available, otherwise fallback to bookId
-          const statusResult = await BookshelfService.getAuthorBookStatus(
+          let statusResult = await BookshelfService.getAuthorBookStatus(
             bookshelfConfig,
             currentBookshelfId,
             request.foreignBookId || request.bookId,
             book.title
           )
+
+          // If book is missing from assigned instance, check if it moved to the opposite instance
+          if (
+            statusResult.status === 'error' &&
+            statusResult.error?.includes('Book not found in Bookshelf') &&
+            searchForeignId
+          ) {
+            const rehomeResult = await tryRehomeToOtherInstance(request, reqInstance, searchForeignId)
+            if (rehomeResult.rehomed) {
+              reqInstance = rehomeResult.instance
+              currentBookshelfId = rehomeResult.bookshelfId
+              request.bookshelfId = rehomeResult.bookshelfId
+              request.qualityProfileId = rehomeResult.qualityProfileId
+              bookshelfConfig = rehomeResult.config
+
+              statusResult = await BookshelfService.getAuthorBookStatus(
+                bookshelfConfig,
+                currentBookshelfId,
+                request.foreignBookId || request.bookId,
+                book.title
+              )
+            }
+          }
 
           logger.debug('Poll result', {
             requestId: request.id,

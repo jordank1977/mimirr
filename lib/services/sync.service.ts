@@ -2,7 +2,7 @@ import { db, requests, users, qualityProfileConfigs, bookCache, libraryBooks, sy
 import { eq, and, sql, inArray, not, ne } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
 import { BookshelfService } from './bookshelf.service'
-import { getConfiguredInstances } from './bookshelf/instance-config'
+import { getConfiguredInstances, getInstanceConfig } from './bookshelf/instance-config'
 import type { BookshelfConfig } from '@/types/bookshelf.types'
 import { formatCoverImageUrl } from '@/lib/utils/format-cover-image'
 
@@ -207,6 +207,16 @@ export class SyncService {
 
       let shouldTriggerBookLore = false
 
+      // 0. Sync quality profiles first so stale audio profiles & dangling profile IDs are reconciled before matching requests
+      try {
+        await BookshelfService.syncQualityProfiles(config, instance)
+      } catch (qpErr) {
+        logger.warn('Failed to sync quality profiles at start of reconciliation', {
+          instance,
+          error: qpErr instanceof Error ? qpErr.message : qpErr,
+        })
+      }
+
       // 1. Fetch bulk library and authors from Readarr
       const readarrAuthors = await BookshelfService.getLibraryAuthors(config)
       const readarrLibrary = await ReadarrService.scanLocalLibrary(config)
@@ -221,6 +231,7 @@ export class SyncService {
 
       // Build lookup maps for fast access
       const readarrBooksByBookshelfId = new Map<number, any>()
+      const readarrBooksByForeignId = new Map<string, any>()
       const readarrForeignIds = new Set<string>()
 
       for (const book of readarrLibrary) {
@@ -228,12 +239,66 @@ export class SyncService {
           readarrBooksByBookshelfId.set(book.id, book)
         }
         if (book.foreignBookId) {
-          readarrForeignIds.add(String(book.foreignBookId))
+          const fId = String(book.foreignBookId)
+          readarrForeignIds.add(fId)
+          const existing = readarrBooksByForeignId.get(fId)
+          const hasFiles = book.statistics?.bookFileCount > 0 || book.hasFile === true
+          if (!existing || hasFiles || book.monitored) {
+            readarrBooksByForeignId.set(fId, book)
+          }
         }
       }
 
       // Ensure system user exists
       const systemUserId = await this.getSystemUserId()
+
+      // Prepare opposite-instance context for cross-instance request re-homing
+      const otherInstance: BookshelfInstance = instance === 'ebook' ? 'audiobook' : 'ebook'
+      const otherInstanceRequests = await db
+        .select()
+        .from(requests)
+        .where(eq(requests.instance, otherInstance))
+
+      let otherInstanceBooksCache: Map<string, any> | null = null
+      const getOtherInstanceBooksByForeignId = async (): Promise<Map<string, any>> => {
+        if (otherInstanceBooksCache) return otherInstanceBooksCache
+        const map = new Map<string, any>()
+        try {
+          const otherCfg = await getInstanceConfig(otherInstance)
+          if (otherCfg.configured) {
+            const otherBooks = await BookshelfService.getLibraryBooks({
+              url: otherCfg.url,
+              apiKey: otherCfg.apiKey,
+            })
+            for (const b of otherBooks) {
+              if (b.foreignBookId) {
+                const fId = String(b.foreignBookId)
+                const existing = map.get(fId)
+                const hasFiles = b.statistics?.bookFileCount > 0 || b.hasFile === true
+                if (!existing || hasFiles || b.monitored) {
+                  map.set(fId, b)
+                }
+              }
+            }
+          }
+        } catch (otherErr) {
+          logger.warn('Failed to fetch opposite instance library for cross-instance reconciliation; falling back to local cache', {
+            otherInstance,
+            error: otherErr instanceof Error ? otherErr.message : otherErr,
+          })
+          const localOtherBooks = await db
+            .select()
+            .from(libraryBooks)
+            .where(eq(libraryBooks.instance, otherInstance))
+          for (const lb of localOtherBooks) {
+            if (lb.foreignBookId) {
+              map.set(String(lb.foreignBookId), lb)
+            }
+          }
+        }
+        otherInstanceBooksCache = map
+        return map
+      }
 
       // 2. Query Mimirr's requests table (only those tracking this Readarr instance)
       const mimirrRequests = await db
@@ -248,64 +313,203 @@ export class SyncService {
       const scorchForeignIds = new Set<string>()
 
       for (const req of mimirrRequests) {
-        if (req.bookshelfId) {
-          mimirrBookshelfIds.add(req.bookshelfId)
+        const reqForeignId = String(req.foreignBookId || req.bookId || '')
+        let readarrBook = req.bookshelfId
+          ? readarrBooksByBookshelfId.get(req.bookshelfId)
+          : undefined
 
-          // 3. Diff: Hard Purge (Orphans) and Scorched Earth Purge
-          const readarrBook = readarrBooksByBookshelfId.get(req.bookshelfId)
-          if (!readarrBook) {
-            // Book is completely gone from Readarr
+        // Guard against integer bookshelfId collisions across migrated/split instances
+        if (
+          readarrBook &&
+          reqForeignId &&
+          readarrBook.foreignBookId &&
+          String(readarrBook.foreignBookId) !== reqForeignId
+        ) {
+          logger.warn('Detected bookshelfId collision on request; clearing stale bookshelfId match', {
+            requestId: req.id,
+            instance,
+            bookshelfId: req.bookshelfId,
+            expectedForeignId: reqForeignId,
+            actualForeignId: readarrBook.foreignBookId,
+          })
+          readarrBook = undefined
+        }
+
+        // Fallback: re-link by foreignBookId on the same instance if bookshelfId changed or was missing
+        let relinkedByForeignId = false
+        if (!readarrBook && reqForeignId) {
+          readarrBook = readarrBooksByForeignId.get(reqForeignId)
+          if (readarrBook) {
+            relinkedByForeignId = true
+          }
+        }
+
+        if (readarrBook) {
+          mimirrBookshelfIds.add(readarrBook.id)
+          if (reqForeignId) {
+            mimirrForeignIds.add(reqForeignId)
+          }
+
+          const hasFiles = readarrBook.statistics?.bookFileCount > 0 || readarrBook.hasFile === true
+
+          if (req.userId === systemUserId && !hasFiles) {
+            // Scorched Earth Purge: Check if system_sync request should be purged
+            orphansToDelete.push(req.id)
+            if (req.foreignBookId) scorchForeignIds.add(String(req.foreignBookId))
+            if (req.bookId) scorchForeignIds.add(String(req.bookId))
+            logger.info('Identified file-less ghost request for scorched earth purge', {
+              requestId: req.id,
+              instance,
+              bookshelfId: readarrBook.id,
+              bookId: req.bookId,
+            })
+          } else {
+            const updateFields: Partial<NewRequest> = {}
+            if (relinkedByForeignId || req.bookshelfId !== readarrBook.id) {
+              updateFields.bookshelfId = readarrBook.id
+              req.bookshelfId = readarrBook.id
+            }
+            if (
+              typeof readarrBook.qualityProfileId === 'number' &&
+              readarrBook.qualityProfileId > 0 &&
+              req.qualityProfileId !== readarrBook.qualityProfileId
+            ) {
+              updateFields.qualityProfileId = readarrBook.qualityProfileId
+              req.qualityProfileId = readarrBook.qualityProfileId
+            }
+            if (hasFiles && req.status !== 'available' && req.status !== 'Available') {
+              updateFields.status = 'available'
+              updateFields.completedAt = new Date()
+              if (req.notes && req.notes.includes('MIMIRR_MANUAL_INTERVENTION_REQUIRED')) {
+                updateFields.notes = ''
+              }
+              shouldTriggerBookLore = true
+            }
+
+            if (Object.keys(updateFields).length > 0) {
+              try {
+                await db
+                  .update(requests)
+                  .set(updateFields)
+                  .where(eq(requests.id, req.id))
+                logger.info('Reconciled request fields from Readarr library', {
+                  requestId: req.id,
+                  instance,
+                  updatedFields: Object.keys(updateFields),
+                })
+              } catch (e) {
+                logger.error('Failed to update reconciled request fields', { error: e, requestId: req.id })
+              }
+            }
+          }
+        } else if (req.bookshelfId) {
+          // Book is gone from this instance — check if it moved to the opposite Readarr instance before purging
+          const otherBooksMap = await getOtherInstanceBooksByForeignId()
+          const bookOnOther = reqForeignId ? otherBooksMap.get(reqForeignId) : undefined
+
+          if (bookOnOther) {
+            const existingOnOther = otherInstanceRequests.find(
+              (r) => String(r.foreignBookId || r.bookId) === reqForeignId
+            )
+            const otherBookshelfId: number | null =
+              typeof bookOnOther.bookshelfId === 'number'
+                ? bookOnOther.bookshelfId
+                : (typeof bookOnOther.id === 'number' ? bookOnOther.id : null)
+            const otherProfileId =
+              typeof bookOnOther.qualityProfileId === 'number' && bookOnOther.qualityProfileId > 0
+                ? bookOnOther.qualityProfileId
+                : req.qualityProfileId
+
+            if (!existingOnOther) {
+              await db
+                .update(requests)
+                .set({
+                  instance: otherInstance,
+                  bookshelfId: otherBookshelfId,
+                  qualityProfileId: otherProfileId,
+                })
+                .where(eq(requests.id, req.id))
+              otherInstanceRequests.push({
+                ...req,
+                instance: otherInstance,
+                bookshelfId: otherBookshelfId,
+                qualityProfileId: otherProfileId,
+              })
+              logger.info('Re-homed request to opposite Bookshelf instance instead of hard-purging', {
+                requestId: req.id,
+                fromInstance: instance,
+                toInstance: otherInstance,
+                foreignBookId: reqForeignId,
+                newBookshelfId: otherBookshelfId,
+              })
+            } else if (existingOnOther.userId === systemUserId && req.userId !== systemUserId) {
+              // Replace system_sync ghost on opposite instance with the real user's request
+              await db.delete(requests).where(eq(requests.id, existingOnOther.id))
+              const resolvedBookshelfId = otherBookshelfId ?? existingOnOther.bookshelfId
+              await db
+                .update(requests)
+                .set({
+                  instance: otherInstance,
+                  bookshelfId: resolvedBookshelfId,
+                  qualityProfileId: otherProfileId,
+                })
+                .where(eq(requests.id, req.id))
+              const idx = otherInstanceRequests.findIndex((r) => r.id === existingOnOther.id)
+              if (idx !== -1) {
+                otherInstanceRequests[idx] = {
+                  ...req,
+                  instance: otherInstance,
+                  bookshelfId: resolvedBookshelfId,
+                  qualityProfileId: otherProfileId,
+                }
+              }
+              logger.info('Replaced system_sync ghost on opposite instance with user request', {
+                requestId: req.id,
+                replacedGhostId: existingOnOther.id,
+                fromInstance: instance,
+                toInstance: otherInstance,
+                foreignBookId: reqForeignId,
+              })
+            } else if (req.userId !== systemUserId && existingOnOther.userId !== req.userId) {
+              await db
+                .update(requests)
+                .set({
+                  instance: otherInstance,
+                  bookshelfId: otherBookshelfId,
+                  qualityProfileId: otherProfileId,
+                })
+                .where(eq(requests.id, req.id))
+              logger.info('Re-homed additional user request to opposite Bookshelf instance', {
+                requestId: req.id,
+                fromInstance: instance,
+                toInstance: otherInstance,
+                foreignBookId: reqForeignId,
+              })
+            } else {
+              orphansToDelete.push(req.id)
+              logger.info('Identified duplicate/ghost request superseded on opposite instance for purge', {
+                requestId: req.id,
+                instance,
+                otherInstance,
+                foreignBookId: reqForeignId,
+              })
+            }
+          } else {
+            // Book is completely gone from both Readarr instances
             orphansToDelete.push(req.id)
             logger.info('Identified orphaned request for hard purge', {
               requestId: req.id,
+              instance,
               bookshelfId: req.bookshelfId,
-              bookId: req.bookId
+              bookId: req.bookId,
             })
-          } else if (req.userId === systemUserId) {
-            // Scorched Earth Purge: Check if system_sync request should be purged
-            const hasFiles = readarrBook.statistics?.bookFileCount > 0 || readarrBook.hasFile === true
-            if (!hasFiles) {
-              orphansToDelete.push(req.id)
-              if (req.foreignBookId) scorchForeignIds.add(String(req.foreignBookId))
-              if (req.bookId) scorchForeignIds.add(String(req.bookId))
-              logger.info('Identified file-less ghost request for scorched earth purge', {
-                requestId: req.id,
-                bookshelfId: req.bookshelfId,
-                bookId: req.bookId
-              })
-            }
-          }
-
-          // **NEW LOGIC: Update Mimirr status if Readarr book exists and is available but Mimirr is not**
-          if (readarrBook) {
-             const hasFiles = readarrBook.statistics?.bookFileCount > 0 || readarrBook.hasFile === true
-             if (hasFiles && req.status !== 'available' && req.status !== 'Available') {
-                try {
-                   const updateFields: any = {
-                     status: 'available',
-                     completedAt: new Date(),
-                   }
-                   if (req.notes && req.notes.includes('MIMIRR_MANUAL_INTERVENTION_REQUIRED')) {
-                     updateFields.notes = ''
-                   }
-                   await db.update(requests)
-                     .set(updateFields)
-                     .where(eq(requests.id, req.id))
-                   logger.info(`Auto-corrected request ${req.id} status to available via background sync`, {
-                     bookshelfId: req.bookshelfId,
-                     foreignBookId: req.foreignBookId
-                   })
-                   shouldTriggerBookLore = true
-                } catch (e) {
-                   logger.error('Failed to auto-correct request status to available', { error: e, requestId: req.id })
-                }
-             }
           }
         }
+
         if (req.foreignBookId) {
-            mimirrForeignIds.add(String(req.foreignBookId))
+          mimirrForeignIds.add(String(req.foreignBookId))
         } else if (req.bookId) {
-             mimirrForeignIds.add(String(req.bookId))
+          mimirrForeignIds.add(String(req.bookId))
         }
       }
 
@@ -567,6 +771,7 @@ export class SyncService {
             const updateFields: Partial<NewRequest> = {
               bookshelfId: book.id,
               foreignBookId: foreignId,
+              qualityProfileId: book.qualityProfileId || legacyRequest.qualityProfileId,
               status: ghostStatus
             }
             if (legacyRequest.notes && legacyRequest.notes.includes('MIMIRR_MANUAL_INTERVENTION_REQUIRED')) {
@@ -578,6 +783,7 @@ export class SyncService {
 
             logger.info('Backfilled legacy request with Readarr bookshelfId', {
               requestId: legacyRequest.id,
+              instance,
               bookshelfId: book.id,
               foreignBookId: foreignId
             });
@@ -586,6 +792,58 @@ export class SyncService {
             logger.warn('Failed to backfill legacy request', { requestId: legacyRequest.id, error: e });
           }
         } else if (!mimirrForeignIds.has(foreignId) && !mimirrBookshelfIds.has(book.id)) {
+          // Check if an existing request on the opposite instance belongs to this book (moved during bifurcation)
+          const matchingOtherRequests = otherInstanceRequests.filter(
+            (r) => String(r.foreignBookId || r.bookId) === foreignId
+          )
+          const candidateFromOther =
+            matchingOtherRequests.find((r) => r.userId !== systemUserId) ||
+            matchingOtherRequests[0]
+
+          if (candidateFromOther) {
+            const otherBooksMap = await getOtherInstanceBooksByForeignId()
+            if (!otherBooksMap.has(foreignId)) {
+              try {
+                const claimFields: Partial<NewRequest> = {
+                  instance,
+                  bookshelfId: book.id,
+                  foreignBookId: foreignId,
+                  qualityProfileId: book.qualityProfileId || fallbackQualityProfileId,
+                  status: ghostStatus,
+                }
+                if (candidateFromOther.notes && candidateFromOther.notes.includes('MIMIRR_MANUAL_INTERVENTION_REQUIRED')) {
+                  claimFields.notes = ''
+                }
+                await db
+                  .update(requests)
+                  .set(claimFields)
+                  .where(eq(requests.id, candidateFromOther.id))
+
+                mimirrForeignIds.add(foreignId)
+                mimirrBookshelfIds.add(book.id)
+                const otherIdx = otherInstanceRequests.findIndex((r) => r.id === candidateFromOther.id)
+                if (otherIdx !== -1) otherInstanceRequests.splice(otherIdx, 1)
+
+                logger.info('Claimed and re-homed existing request from opposite instance during sync', {
+                  requestId: candidateFromOther.id,
+                  fromInstance: otherInstance,
+                  toInstance: instance,
+                  bookshelfId: book.id,
+                  foreignBookId: foreignId,
+                })
+                if (ghostStatus === 'available') {
+                  shouldTriggerBookLore = true
+                }
+                continue
+              } catch (claimErr) {
+                logger.warn('Failed to claim existing request from opposite instance', {
+                  requestId: candidateFromOther.id,
+                  error: claimErr,
+                })
+              }
+            }
+          }
+
           // If it's not in Mimirr's tracking set AND not a legacy request
           const addedDate = book.added ? new Date(book.added) : new Date()
 

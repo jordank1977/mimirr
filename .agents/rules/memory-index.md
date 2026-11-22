@@ -12,7 +12,7 @@ Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Ne
 - [feedback-sandbox-verification.md](../memory/feedback-sandbox-verification.md) — ⚠ next build/lint break in sandbox; tsc sandboxed, build w/ bypass
 
 ## Bookshelf Integration
-- [reference-bookshelf-api.md](../memory/reference-bookshelf-api.md) — ⭐ API v1 endpoints, port 8701 stack, 404 self-healing, directAddBook
+- [reference-bookshelf-api.md](../memory/reference-bookshelf-api.md) — ⭐ API v1 endpoints, local test stack, 404 self-healing, directAddBook
 
 ## Metadata & Search Routing
 - [reference-metadata-routing.md](../memory/reference-metadata-routing.md) — ⭐ ID prefixes (work:, edition:), foreignBookId cache matching

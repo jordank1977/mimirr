@@ -69,7 +69,12 @@ export async function checkBookInLibrary(
         if (config?.url && config?.apiKey && idMatch[0].bookshelfId) {
           try {
             const liveBook = await apiGet<any>(config, `/api/v1/book/${idMatch[0].bookshelfId}`)
-            if (liveBook && liveBook.id) {
+            const foreignIdMatches =
+              !foreignBookId ||
+              !liveBook?.foreignBookId ||
+              String(liveBook.foreignBookId) === String(foreignBookId)
+
+            if (liveBook && liveBook.id && foreignIdMatches) {
               logger.debug('Book found in Bookshelf library (ID match)', {
                 instance,
                 foreignBookId,
@@ -82,6 +87,21 @@ export async function checkBookInLibrary(
                 status: idMatch[0].status,
                 bookshelfId: idMatch[0].bookshelfId,
               }
+            } else if (liveBook && liveBook.id && !foreignIdMatches) {
+              logger.warn('Stale bookshelfId collision detected in libraryBooks cache; purging stale entry', {
+                instance,
+                expectedForeignBookId: foreignBookId,
+                actualForeignBookId: liveBook.foreignBookId,
+                bookshelfId: idMatch[0].bookshelfId,
+              })
+              await db
+                .delete(libraryBooks)
+                .where(
+                  and(
+                    eq(libraryBooks.instance, instance),
+                    eq(libraryBooks.foreignBookId, foreignBookId)
+                  )
+                )
             }
           } catch (e: any) {
             if (e?.message?.includes('404')) {
@@ -787,6 +807,19 @@ export async function getAuthorBookStatus(
     let book: any;
     try {
       book = await fetchWithTimeout<any>(config, url);
+      if (
+        book &&
+        foreignBookId &&
+        book.foreignBookId &&
+        String(book.foreignBookId) !== String(foreignBookId)
+      ) {
+        logger.warn('Bookshelf ID collision detected during status check; falling back to foreignBookId lookup', {
+          bookId,
+          expectedForeignBookId: foreignBookId,
+          actualForeignBookId: book.foreignBookId,
+        })
+        throw new Error('404: ForeignBookId mismatch on bookshelfId')
+      }
     } catch (err: any) {
       if (err.message && err.message.includes('404')) {
         logger.debug('Book not found by ID in Bookshelf, attempting self-healing via library cache', {

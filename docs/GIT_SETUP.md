@@ -6,8 +6,8 @@ This guide ensures commits are properly attributed to both authors.
 
 ```bash
 # Set your identity
-git config user.name "jordank1977"
-git config user.email "jordank1977@proton.me"
+git config user.name "Your Name"
+git config user.email "you@example.com"
 ```
 
 ## Commit with Joint Attribution

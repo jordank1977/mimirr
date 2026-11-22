@@ -6,6 +6,12 @@ const globalForSchema = globalThis as unknown as {
   __mimirr_dual_schema_promise?: Promise<void>
 }
 
+const AUDIO_PROFILE_NAME_REGEX = /\b(spoken|audiobooks?|audio|mp3|m4b|flac)\b/i
+
+export function isAudioProfileName(name: string | null | undefined): boolean {
+  return Boolean(name && AUDIO_PROFILE_NAME_REGEX.test(name.trim()))
+}
+
 async function runDualInstanceMigration(): Promise<void> {
   const client = libsqlClient
 
@@ -138,6 +144,35 @@ async function runDualInstanceMigration(): Promise<void> {
         logger.info(
           '[DB Migration] Migrated library_books to composite unique index (instance, foreign_book_id)'
         )
+      }
+    }
+
+    // 5. Reclassify legacy audio-profile requests from 'ebook' to 'audiobook'
+    if (qpInfo.rows.length > 0 && requestsInfo.rows.length > 0) {
+      const qpRows = await client.execute(
+        `SELECT instance, profile_id, profile_name FROM quality_profile_configs`
+      )
+      for (const row of qpRows.rows) {
+        const rowInstance = String(row.instance || 'ebook')
+        const profileName = String(row.profile_name || '')
+        const profileId = Number(row.profile_id)
+
+        if (rowInstance === 'ebook' && isAudioProfileName(profileName) && Number.isFinite(profileId)) {
+          const updateRes = await client.execute({
+            sql: `UPDATE requests SET instance = 'audiobook' WHERE instance = 'ebook' AND quality_profile_id = ?`,
+            args: [profileId],
+          })
+          if (updateRes.rowsAffected > 0) {
+            logger.info(
+              '[DB Migration] Reclassified legacy audio-profile requests to audiobook instance',
+              {
+                profileId,
+                profileName,
+                migratedRequests: updateRes.rowsAffected,
+              }
+            )
+          }
+        }
       }
     }
   } catch (error) {

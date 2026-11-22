@@ -1,7 +1,7 @@
 import { logger } from '@/lib/utils/logger'
-import { db, qualityProfileConfigs, type BookshelfInstance } from '@/lib/db'
-import { ensureDualInstanceSchema } from '@/lib/db/ensure-dual-instance-schema'
-import { and, eq, inArray } from 'drizzle-orm'
+import { db, qualityProfileConfigs, requests, type BookshelfInstance } from '@/lib/db'
+import { ensureDualInstanceSchema, isAudioProfileName } from '@/lib/db/ensure-dual-instance-schema'
+import { and, eq, inArray, notInArray } from 'drizzle-orm'
 import type { BookshelfConfig, QualityProfile } from '@/types/bookshelf.types'
 import { apiGet } from './api'
 
@@ -84,6 +84,75 @@ export async function syncQualityProfiles(
           createdAt: new Date(),
           updatedAt: new Date(),
         })
+      }
+    }
+
+    // Prune stale quality profiles that no longer exist on this Bookshelf instance
+    const remoteProfileIds = profiles.map((p) => p.id)
+    const remoteProfileIdSet = new Set(remoteProfileIds)
+    const staleConfigs = existingConfigs.filter(
+      (c) => !remoteProfileIdSet.has(c.profileId)
+    )
+
+    if (staleConfigs.length > 0) {
+      // Before deleting stale audio profiles from eBook instance, reclassify matching requests to audiobook
+      if (instance === 'ebook') {
+        const staleAudioProfileIds = staleConfigs
+          .filter((c) => isAudioProfileName(c.profileName))
+          .map((c) => c.profileId)
+
+        if (staleAudioProfileIds.length > 0) {
+          await db
+            .update(requests)
+            .set({ instance: 'audiobook' })
+            .where(
+              and(
+                eq(requests.instance, 'ebook'),
+                inArray(requests.qualityProfileId, staleAudioProfileIds)
+              )
+            )
+          logger.info('Reclassified requests on removed eBook audio profiles to audiobook instance', {
+            staleAudioProfileIds,
+          })
+        }
+      }
+
+      const staleProfileIds = staleConfigs.map((c) => c.profileId)
+      await db
+        .delete(qualityProfileConfigs)
+        .where(
+          and(
+            eq(qualityProfileConfigs.instance, instance),
+            inArray(qualityProfileConfigs.profileId, staleProfileIds)
+          )
+        )
+      logger.info('Pruned stale quality profiles removed from Bookshelf instance', {
+        instance,
+        prunedProfileIds: staleProfileIds,
+      })
+    }
+
+    // Remap any dangling requests on this instance whose qualityProfileId no longer exists
+    if (remoteProfileIds.length > 0) {
+      const refreshedConfigs = await db
+        .select()
+        .from(qualityProfileConfigs)
+        .where(eq(qualityProfileConfigs.instance, instance))
+        .orderBy(qualityProfileConfigs.orderIndex)
+
+      const fallbackProfileId =
+        refreshedConfigs.find((c) => c.enabled)?.profileId ?? profiles[0].id
+
+      if (fallbackProfileId) {
+        await db
+          .update(requests)
+          .set({ qualityProfileId: fallbackProfileId })
+          .where(
+            and(
+              eq(requests.instance, instance),
+              notInArray(requests.qualityProfileId, remoteProfileIds)
+            )
+          )
       }
     }
 
