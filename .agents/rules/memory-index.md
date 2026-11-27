@@ -12,7 +12,7 @@ Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Ne
 - [feedback-sandbox-verification.md](../memory/feedback-sandbox-verification.md) — ⚠ next build/lint break in sandbox; tsc sandboxed, build w/ bypass
 
 ## Bookshelf Integration
-- [reference-bookshelf-api.md](../memory/reference-bookshelf-api.md) — ⭐ API v1 endpoints, local test stack, 404 self-healing, directAddBook
+- [reference-bookshelf-api.md](../memory/reference-bookshelf-api.md) — ⭐ Dual-instance API v1, Book-First, 404 self-healing, ManualImport/Rename traps
 
 ## Metadata & Search Routing
 - [reference-metadata-routing.md](../memory/reference-metadata-routing.md) — ⭐ ID prefixes (work:, edition:), foreignBookId cache matching
@@ -32,6 +32,6 @@ Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Ne
 ## Active Developer Context & Plans (.agents-dev/)
 - [active-context.md](../../.agents-dev/active-context.md) — ⚡ Current session state, active target milestone, key documents
 - [progress.md](../../.agents-dev/progress.md) — ⚡ Session history, active milestone tracking, completed phase logs
-- [plan-dual-readarr-instances.md](../../.agents-dev/plans/plan-dual-readarr-instances.md) — 📋 Dual Readarr instances (eBooks & Audiobooks)
+- [plan-dual-readarr-instances.md](../../.agents-dev/plans/archive/plan-dual-readarr-instances.md) — 📋 Dual Readarr instances (Archived)
 - [plan-book-first-addition-flow.md](../../.agents-dev/plans/archive/plan-book-first-addition-flow.md) — 📋 Book-first addition (Archived)
 

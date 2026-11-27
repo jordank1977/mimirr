@@ -11,14 +11,14 @@
 
 Mimirr is a self-hosted web application that gives your friends and family a beautiful, easy-to-use interface to discover books, check if they are already in your library, and request new ones. 
 
-Mimirr provides a modern, book-focused experience that connects directly to your local Bookshelf instance, acting as the perfect "front door" to your digital library.
+Mimirr provides a modern, book-focused experience that connects directly to your local Bookshelf instances (supporting separate **eBooks** and **Audiobooks** stacks), acting as the perfect "front door" to your digital library.
 
 ---
 
 ## ✨ Features
 
-### 1. Direct Bookshelf Integration
-Mimirr doesn't rely on fragile third-party websites to look up book covers or descriptions. All search queries and book data are pulled directly from your local Bookshelf API, meaning your search results are always accurate and perfectly matched to your setup.
+### 1. Direct & Dual-Instance Bookshelf Integration
+Mimirr doesn't rely on fragile third-party websites to look up book covers or descriptions. All search queries and book data are pulled directly from your local Bookshelf API, meaning your search results are always accurate and perfectly matched to your setup. Admins can connect independent **Bookshelf (eBooks)** and **Bookshelf (Audiobooks)** instances while end users choose from a single unified Quality Profile dropdown.
 
 ### 2. Smart Sync & Status Tracking
 Mimirr doesn't just handle new requests; it knows exactly what you already own. It automatically scans your existing Bookshelf library in the background to prevent duplicate requests. When searching, users will see clear, color-coded badges indicating if a book is **Available** (already in your library), **Processing** (currently downloading), **Requested** (waiting for approval), or **Unreleased**. 

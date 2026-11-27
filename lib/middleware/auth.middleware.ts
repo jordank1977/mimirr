@@ -4,7 +4,7 @@ import { db, sessions, users } from '@/lib/db'
 import { eq, and, gt } from 'drizzle-orm'
 import crypto from 'crypto'
 
-export interface SessionPayload {
+interface SessionPayload {
   userId: number
   role: 'admin' | 'user'
 }

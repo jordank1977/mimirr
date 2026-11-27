@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { nanoid } from 'nanoid'
 import { logger, requestContext } from '@/lib/utils/logger'
 
-export type Handler = (req: NextRequest, ...args: any[]) => Promise<NextResponse> | NextResponse
+type Handler = (req: NextRequest, ...args: any[]) => Promise<NextResponse> | NextResponse
 
 const SILENT_PATHS = new Set([
   '/api/health',

@@ -7,7 +7,7 @@ metadata:
 
 # Project Milestones & Current State
 
-Updated: 2026-10-18
+Updated: 2026-11-27
 
 ## Current Verified State
 * **Governance Harness & Skills Migration**: Upgraded repository governance harness to align with 2026 Harness Engineering, Anti-Reward Hacking (sensor immutability, no compiler bypasses), and Cognitive Debt guardrails. Fully migrated legacy `.agents/workflows/` to modular Antigravity Workspace Skills in `.agents/skills/` (`/wrapup`, `/sanitize-codebase`, `/setup-agent-governance`) with progressive disclosure, zero startup token bloat, and `.agents-dev/` context/plan indexing in `memory-index.md`.
@@ -19,16 +19,15 @@ Updated: 2026-10-18
 * **Production State Replication & Cover Audit**: Automated direct container database export via `.agents-dev/scripts/pull-prod-db.ps1`. Verified 100% cover fidelity with Bookshelf.
 * **Autonomous Headless Polling**: Integrated `RequestService.targetPollActiveRequests()` into `sync.service.ts` and `instrumentation.ts` so requests are polled and `BookSearch` commands dispatched 24/7 headlessly without requiring open browser sessions.
 * **Logging System Overhaul (Phase 1–6 Complete, 2026-10-15)**: Full 6-phase overhaul implemented and verified across `lib/utils/logger.ts`, `instrumentation.ts`, `lib/middleware/logging.middleware.ts`, `app/api/logs/**`, `app/(main)/settings/logs/page.tsx`, and telemetry ingest.
-* **Book-First Addition Flow & Audit Hardening (2026-10-18)**: Implemented native Book-First addition flow (`POST /api/v1/book`) matching Readarr UI ("Only This Book", "Monitor New Books: None"), replacing legacy multi-step author addition and polling loops. Applied all audit hardening fixes: strongly-typed property access, error propagation in `searchBooks`, homonym candidate isolation, Readarr `PostValidator` guarantees on addition payloads, sequential approval queuing on `globalThis`, and Discord webhook thumbnail guards. Verified 100% clean with `npx tsc --noEmit` and `npm run build` across all 64 routes.
+* **Book-First Addition Flow & Audit Hardening (2026-10-18)**: Implemented native Book-First addition flow (`POST /api/v1/book`) matching Readarr UI ("Only This Book", "Monitor New Books: None"), replacing legacy multi-step author addition and polling loops. Applied all audit hardening fixes: strongly-typed property access, error propagation in `searchBooks`, homonym candidate isolation, Readarr `PostValidator` guarantees on addition payloads, sequential approval queuing on `globalThis`, and Discord webhook thumbnail guards.
+* **Dual Readarr/Bookshelf Instances & Live Production Audit (Phases 1–13 Complete, 2026-11-27)**: Separated eBooks and Audiobooks into independent Readarr/Bookshelf stacks (`ebook` & `audiobook`) with idempotent SQLite schema migration, unified `${instance}:${profileId}` user profile dropdown, cross-instance `foreignBookId` collision guards, and cross-instance request re-homing (archived in `.agents-dev/plans/archive/plan-dual-readarr-instances.md`). Completed live production audit and API remediation across both stacks (`0` mismatches, `0` unmapped files, `0` legacy `bookinfo.pro` IDs, `0` pending renames).
 
 ## Active Target Milestone
-* **Native Book-First Addition — Live Verification on Test Stack** ([`.agents-dev/plans/archive/plan-book-first-addition-flow.md`](../../.agents-dev/plans/archive/plan-book-first-addition-flow.md) §5 Phase 5.3):
-  - Live verification of book approval on Bookshelf testing stack:
-    1. Book by brand-new author (verifying author creation with `monitorNewItems: 'none'`, only requested book monitored).
-    2. Second book by existing author (verifying no duplicate author, existing monitored books untouched).
-    3. Failure case verification (verifying `status: 'error'` with descriptive notes, zero author-first fallback).
-    4. Rapid batch approvals (verifying sequential execution without metadata timeouts).
-* **Backlog**: Encrypt `bookshelf_api_key` at rest ([`.agents-dev/plans/archive/plan-logging-system-overhaul.md`](../../.agents-dev/plans/archive/plan-logging-system-overhaul.md) §6).
+* **Historical Request Attribution Restoration & `SyncService` Ghost Flip-Flop Fix**:
+  - Restore original `admin-user`/`lerbs` `user_id` ownership on historical `system_sync` requests matched via `notifications` in production Mimirr DB (from the `bookinfo.pro` → `rreading-glasses` migration).
+  - Fix the 15-minute monitored file-less ghost add/delete oscillation in `SyncService.reconcileWithReadarr` (Step 2 Scorched Earth Purge vs. Step 4 Ghost Import).
+* **Secondary Target**: Live end-to-end verification of Book-First dual-instance requests against Bookshelf staging stack.
+* **Backlog**: Verify/encrypt `bookshelf_api_key` and `bookshelf_audiobooks_api_key` at rest across all settings paths.
 
 **Why:**
 Maintaining a verified milestone baseline allows any agent session to immediately resume work without guessing which features are stable or in-flight.

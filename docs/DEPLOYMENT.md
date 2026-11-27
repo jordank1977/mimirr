@@ -48,7 +48,7 @@ The application will be available at `http://localhost:8788`
 
 1. Navigate to `http://localhost:8788`
 2. Complete the setup wizard to create your administrator account
-3. Configure Bookshelf integration in Settings → Bookshelf
+3. Configure Bookshelf integration in Settings → Bookshelf (eBooks) and/or Settings → Bookshelf (Audiobooks)
 
 ## Manual Docker Deployment
 

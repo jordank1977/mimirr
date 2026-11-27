@@ -30,4 +30,16 @@ Pointers and architecture rules for communicating with Bookshelf (formerly Reada
 * **Headless Background Polling**:
   * `RequestService.targetPollActiveRequests` executes autonomously in `instrumentation.ts` (2-min interval) and `SyncService.runBackgroundSync` (15-min interval) so `BookSearch` commands are dispatched without active browser sessions.
 
+## Dual-Instance Architecture (`ebook` & `audiobook`, 2026-11-21)
+* **Instance Separation**: Mimirr supports two independent Bookshelf instances (`ebook` at `/settings/bookshelf` using `bookshelf_url`/`bookshelf_api_key`, and `audiobook` at `/settings/bookshelf-audiobooks` using `bookshelf_audiobooks_url`/`bookshelf_audiobooks_api_key`) managed via `lib/services/bookshelf/instance-config.ts`.
+* **Unified User UX**: `/book/[id]` merges enabled quality profiles from all configured instances keyed by `${instance}:${profileId}` to prevent overlapping numeric ID collisions across stacks.
+* **Schema & Startup Migration**: `requests`, `sync_jobs`, `quality_profile_configs`, and `library_books` are scoped by `instance`. Idempotent startup migration (`lib/db/ensure-dual-instance-schema.ts`, called from `instrumentation.ts` and lazily on config access) rebuilds composite unique indexes `(instance, profile_id)` and `(instance, foreign_book_id)` and reclassifies legacy audio-profile requests.
+* **Cross-Instance Collision Guards & Re-Homing**: Integer `bookshelfId` values can collide across split instances. `checkBookInLibrary`, `getAuthorBookStatus`, `RequestService.targetPollActiveRequests`, and `SyncService.reconcileWithReadarr` verify `foreignBookId` on ID matches and re-home moved requests to the opposite instance instead of hard-purging them.
+
+## Bookshelf API v1 Maintenance Gotchas (Verified 2026-11-27)
+* **Unfiltered `/api/v1/bookfile` returns HTTP 500**: Always pass `?authorId=<id>`, `?bookId=<id>`, or `?unmapped=true`.
+* **Relinking Existing On-Disk BookFiles**: `PUT /api/v1/bookfile/{id}` ignores `bookId` changes (no-op), and `DELETE /api/v1/bookfile/{id}` deletes the physical file from disk. To safely re-link an on-disk file to another book without deleting it, dispatch `POST /api/v1/command` with `{ name: "ManualImport", importMode: "move", replaceExistingFiles: true, files: [{ path, authorId, bookId, foreignEditionId, quality, indexerFlags, disableReleaseSwitching: true }] }`.
+* **Same-Folder Multi-Part Renames**: Bulk `RenameAuthor` / `RenameFiles` fails on off-by-one downward track shifts (e.g., `(10).mp3` → `(9).mp3`) due to alphabetical collision. Resolve by invoking `POST /api/v1/command` `{ name: "RenameFiles", authorId, files: [bookFileId] }` one file at a time in ascending numeric order into the vacant slot.
+* **Bookshelf UI `PUT /api/v1/book/:id` `ArgumentNullException`**: Bookshelf `v0.4.21.182` throws `EditionResourceMapper.ToModel(null)` if a book edit is saved before editions load; Mimirr's `setBookMonitored` avoids this by preferring `PUT /api/v1/book/monitor` and always populating `editions` on fallback.
+
 Related: [[reference-metadata-routing]], [[feedback-git-safety]].
