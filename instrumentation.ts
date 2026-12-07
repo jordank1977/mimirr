@@ -18,7 +18,21 @@ export async function register() {
       fs.mkdirSync(configDir, { recursive: true })
     }
 
-    // Ensure SQLite schema supports dual Readarr instances (ebook & audiobook)
+    // Ensure base SQLite tables exist on fresh databases (e.g. local dev)
+    try {
+      const { libsqlClient } = await import('./lib/db')
+      const { bootstrapBaseSchema } = await import('./lib/db/schema-migrations')
+      await bootstrapBaseSchema(libsqlClient, logger)
+    } catch (baseSchemaError) {
+      logger.warn('Failed to run startup base schema check', {
+        error:
+          baseSchemaError instanceof Error
+            ? baseSchemaError.message
+            : String(baseSchemaError),
+      })
+    }
+
+    // Ensure SQLite schema supports dual Bookshelf instances (ebook & audiobook)
     try {
       const { ensureDualInstanceSchema } = await import('./lib/db/ensure-dual-instance-schema')
       await ensureDualInstanceSchema()

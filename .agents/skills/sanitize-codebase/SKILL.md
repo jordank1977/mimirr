@@ -22,11 +22,12 @@ description: >-
 Establish a deterministic baseline and scan for defects, dead code, bottlenecks, homelab PII, and governance drift:
 
 1. **Computational Sensors Baseline:**
-   - Execute `npx tsc --noEmit` (sandboxed) and `npm run build` with `BypassSandbox: true` (per `.agents/memory/feedback-sandbox-verification.md`; do not run standalone `npm run lint` sandboxed).
-   - Record any existing type errors or linter warnings.
+   - Execute `npx tsc --noEmit` (sandboxed), `node --import tsx lib/db/verify-schema-migrations.ts` (sandboxed), and `npm run build` with `BypassSandbox: true` (per `.agents/memory/feedback-sandbox-verification.md`; do not run standalone `npm run lint` sandboxed).
+   - Record any existing type errors, schema drift/migration failures, or linter warnings.
 2. **Dead Code & Export Inspection:**
    - When inspecting for dead exports, unused files, or orphaned dependencies (e.g., via `npx knip` or static code inspection), explicitly account for Next.js framework entry points:
      - `instrumentation.ts` background singletons (`SyncService`, `RequestService`, `onRequestError`, etc.)
+     - `lib/db/migrate-startup.ts` (Docker entrypoint CLI) and `lib/db/verify-schema-migrations.ts` (schema migration sensor)
      - `app/api/**/route.ts` HTTP route handlers
      - `app/**/page.tsx`, `layout.tsx`, `loading.tsx`, `error.tsx` App Router conventions
      - Dynamic imports and lazy-loaded modules

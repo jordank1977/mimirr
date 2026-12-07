@@ -21,6 +21,7 @@ Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Ne
 
 ## Database & Schema
 - [reference-bookshelf-api.md](../memory/reference-bookshelf-api.md) — libraryBooks table sync and 404 deleted book pruning
+- [feedback-drizzle-sqlite-push.md](../memory/feedback-drizzle-sqlite-push.md) — ⚠ Never use drizzle-kit push; run verify-schema-migrations.ts
 
 ## API & Security
 - [system-rules.md](./system-rules.md) — ⭐ requireAdmin wrapper, ~8s AbortController timeout, no plaintext credentials

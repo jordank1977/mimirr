@@ -24,7 +24,7 @@ Mimirr doesn't rely on fragile third-party websites to look up book covers or de
 Mimirr doesn't just handle new requests; it knows exactly what you already own. It automatically scans your existing Bookshelf library in the background to prevent duplicate requests. When searching, users will see clear, color-coded badges indicating if a book is **Available** (already in your library), **Processing** (currently downloading), **Requested** (waiting for approval), or **Unreleased**. 
 
 ### 3. Self-Healing Schema
-The Docker container automatically syncs its database schema on boot via Drizzle Push, ensuring users do not need to manually manage or run migration files during updates.
+The Docker container automatically initializes and upgrades its SQLite database schema on boot via non-destructive, idempotent startup migrations (`lib/db/migrate-startup.ts`), ensuring users never need to manually run migration files or risk destructive schema pushes during updates.
 
 ### 4. Automated & On-Demand Send to Kindle
 Users can configure their personal `@kindle.com` or `@free.kindle.com` address to receive eBooks automatically upon request fulfillment or on demand from any available book page or request card. Mimirr reads your Bookshelf eBook library from a strictly read-only (`:ro`) mount and runs a non-destructive pre-flight pipeline that converts `.azw3`, `.mobi`, and `.kepub` files to `.epub`, repairs Amazon `E999` XML/UTF-8/cover defects, and downscales oversized images under Gmail's attachment ceiling.

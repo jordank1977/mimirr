@@ -38,11 +38,14 @@ You have full terminal access. Use it confidently for project work: builds, test
 * **Supply-Chain & Lockfile Gate:** Never install new packages or mutate `package.json` / `package-lock.json` during feature or verification work without explicit user approval. When approved, prefer project-local installs (`npm install`) and ask before global installs (`npm install -g`).
 * **Long-running processes:** Dev servers, watchers, and other long-running processes are permitted when a task genuinely requires them — but prefer one-shot verification commands for validation, and never leave a process running after the task ends (see §9).
 
-## 5. 🛡️ Security & Data Directives
+## 5. 🛡️ Security, Data & Database Migration Directives
 * **API Routes:** Every Next.js API route includes Mimirr's standard authentication wrappers (`requireAdmin` or `getServerSession`).
 * **Masking:** Plaintext passwords or API keys are never returned to the client-side UI.
 * **Network Resilience:** Any backend `fetch()` call to an external service includes an `AbortController` with an ~8-second timeout.
 * **Local data files:** `.env.local`, `dbs.sqlite`, and any `*.sqlite`/`*.db` files are local-only and must never leave this machine. `.env.example` is the only environment template.
+* **Data Ownership & Source of Truth:** Mimirr's SQLite database owns only Mimirr-specific records (`users`, `sessions`, `settings`, `notifications`, `user_preferences`, and request ownership/audit timestamps on `requests`). Bookshelf/Readarr (`rreading-glasses`) is the authoritative source of truth for library book state, canonical IDs, quality profiles, and book metadata whenever a discrepancy exists.
+* **Mandatory Schema Migration Pairing:** Every change to `lib/db/schema.ts` (tables, columns, defaults, nullability, indexes, or foreign keys) MUST in the same change update both `BASE_SCHEMA_STATEMENTS` (fresh DB bootstrap) and an idempotent upgrade function in `lib/db/schema-migrations.ts` (run by `lib/db/migrate-startup.ts` in `scripts/docker-entrypoint.sh` and by `instrumentation.ts`).
+* **Non-Destructive Startup Invariants:** Never run `drizzle-kit push` (`--force` or otherwise) in `scripts/docker-entrypoint.sh` or automated container startup. Startup migrations must never execute `DELETE FROM` truncations or unbacked `DROP TABLE` statements, must use Drizzle-exact SQLite literals (`DEFAULT false`/`DEFAULT true`, `integer PRIMARY KEY AUTOINCREMENT NOT NULL`) so `pushSQLiteSchema` sees zero schema drift, must keep `lib/db/migrate-startup.ts` and `lib/db/schema-migrations.ts` free of `@/*` path aliases (excluded from Docker `runner`), and must keep `scripts/docker-entrypoint.sh` strictly LF (`\n`).
 
 ## 6. 🎛️ Sensor Integrity & Anti-Reward Hacking (CRITICAL)
 * **Never bypass computational sensors:** You are strictly forbidden from adding `@ts-ignore`, `@ts-expect-error`, `eslint-disable`, or casting to `any` to silence errors to force a build, lint, or typecheck to pass.
@@ -59,7 +62,7 @@ You have full terminal access. Use it confidently for project work: builds, test
 - **Surgical edits:** Change only what the task requires. Leave unrelated files and configuration untouched.
 
 ## 9. 🏁 Completion Protocol
-* When the task is complete: verify with one-shot commands that exit on their own following `.agents/memory/feedback-sandbox-verification.md` (`npx tsc --noEmit` sandboxed as the fast type gate, followed by `npm run build` with `BypassSandbox: true` for full compile/lint/type validation; do not run standalone `npm run lint` sandboxed), give a concise summary in chat, then STOP execution immediately. Do not suggest further actions, ask follow-up questions, or leave background processes running.
+* When the task is complete: verify with one-shot commands that exit on their own following `.agents/memory/feedback-sandbox-verification.md` (`npx tsc --noEmit` sandboxed as the fast type gate, `node --import tsx lib/db/verify-schema-migrations.ts` sandboxed whenever any file in `lib/db/`, `instrumentation.ts`, `Dockerfile`, or `scripts/docker-entrypoint.sh` was modified, followed by `npm run build` with `BypassSandbox: true` for full compile/lint/type validation; do not run standalone `npm run lint` sandboxed), give a concise summary in chat, then STOP execution immediately. Do not suggest further actions, ask follow-up questions, or leave background processes running.
 
 ## 10. 🧠 Layered Memory Protocol
 To preserve context across sessions without bloating the active token window, Mimirr maintains a lean, 7-layer memory architecture:

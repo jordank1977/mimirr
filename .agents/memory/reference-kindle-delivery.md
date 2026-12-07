@@ -7,7 +7,7 @@ metadata:
 
 # Send to Kindle Delivery Architecture
 
-Implemented 2026-12-06 across `lib/services/kindle/`, `lib/services/kindle.service.ts`, `lib/db/ensure-kindle-schema.ts`, and `app/api/settings/kindle/`, `app/api/user/kindle/`, `app/api/books/[id]/send-to-kindle/`.
+Implemented 2026-12-06 across `lib/services/kindle/`, `lib/services/kindle.service.ts`, `lib/db/schema-migrations.ts`, `lib/db/ensure-kindle-schema.ts`, and `app/api/settings/kindle/`, `app/api/user/kindle/`, `app/api/books/[id]/send-to-kindle/`.
 
 ## 1. Non-Destructive Pre-Flight Pipeline (`lib/services/kindle/`)
 All conversions and repairs run in memory or ephemeral `/tmp/mimirr-kindle-*` workspaces cleaned up in `finally` blocks — the Bookshelf media directory is strictly `:ro`.
@@ -33,8 +33,8 @@ All conversions and repairs run in memory or ephemeral `/tmp/mimirr-kindle-*` wo
   - `globalThis.__mimirrKindleCooldowns`: 60-second per-`${userId}:${bookId}` duplicate-click guard.
   - `nodemailer` enforces `connectionTimeout: 10_000`, `greetingTimeout: 10_000`, `socketTimeout: 45_000`, `TLSv1.2+`, and single-recipient emails (never `BCC`).
   - `processPendingDeliveries()` sweeps `instance = 'ebook'`, `status IN ('available', 'Available')`, `sendToKindle = true`, `kindleDeliveryStatus = 'pending'`, triggered after `RequestService.targetPollActiveRequests()`, `SyncService.reconcileWithReadarr()` (`ebook`), and `approve/route.ts` immediate availability. Retries transient errors up to 3 attempts.
-* **Cold-Boot Recovery (`lib/db/ensure-kindle-schema.ts`)**:
-  - Runs at startup in `instrumentation.ts`; adds `users` (`kindle_email`, `auto_send_to_kindle`) and `requests` (`send_to_kindle`, `kindle_delivery_status`, `kindle_sent_at`, `kindle_error`, `kindle_attempts`) columns idempotently and resets stuck `processing` rows to `pending`.
+* **Cold-Boot Recovery (`lib/db/schema-migrations.ts` & `lib/db/ensure-kindle-schema.ts`)**:
+  - Runs at container boot via `lib/db/migrate-startup.ts` and at app startup in `instrumentation.ts`; adds `users` (`kindle_email`, `auto_send_to_kindle`) and `requests` (`send_to_kindle`, `kindle_delivery_status`, `kindle_sent_at`, `kindle_error`, `kindle_attempts`) columns idempotently with Drizzle-exact SQL defaults (`DEFAULT false` / `DEFAULT 0` / `DEFAULT 'none'`) and resets stuck `processing` rows to `pending`.
 
 ## 3. Docker `:ro` Path-Jail & Security Invariants
 * **Path-Jail (`resolveJailedLocalBookPath` in `lib/services/kindle/kindle-config.ts`)**: Maps `bookshelfRemotePathPrefix` -> `mimirrLocalPathPrefix`, resolves `fs.promises.realpath()`, and asserts `resolvedTarget` stays strictly inside `jailRoot + path.sep` (rejects `..` and symlink escapes).
