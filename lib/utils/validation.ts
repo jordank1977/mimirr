@@ -29,6 +29,14 @@ export const bookshelfInstanceSchema = z
   .optional()
   .default('ebook')
 
+export const KINDLE_EMAIL_REGEX = /^[^\s@]+@(free\.)?kindle\.com$/i
+
+export const kindleEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(KINDLE_EMAIL_REGEX, 'Must be a valid @kindle.com or @free.kindle.com address')
+
 // Request schemas
 export const createRequestSchema = z.object({
   bookId: z.string().min(1, 'Book ID is required'),
@@ -37,6 +45,7 @@ export const createRequestSchema = z.object({
   notes: z.string().max(500).optional(),
   foreignAuthorId: z.string().optional(),
   foreignBookId: z.string().optional(),
+  sendToKindle: z.boolean().optional(),
 })
 
 export const createOnlyThisBookRequestSchema = z.object({
@@ -48,6 +57,7 @@ export const createOnlyThisBookRequestSchema = z.object({
   qualityProfileId: z.number().int().positive('Quality profile ID is required'),
   instance: bookshelfInstanceSchema,
   notes: z.string().max(500).optional(),
+  sendToKindle: z.boolean().optional(),
 })
 
 export const updateRequestSchema = z.object({
@@ -90,6 +100,20 @@ export const bookloreSettingsSchema = z.object({
   libraryId: z.string().min(1, 'Library ID is required'),
 })
 
+export const kindleSettingsSchema = z.object({
+  enabled: z.boolean(),
+  smtpHost: z.string().trim().min(1, 'SMTP host is required').max(255),
+  smtpPort: z.number().int().min(1).max(65535).default(587),
+  smtpSecure: z.boolean().default(false), // true for 465 implicit TLS, false for 587 STARTTLS
+  smtpUsername: z.string().trim().max(255).default(''),
+  smtpPassword: z.string().max(500).optional(), // blank preserves stored encrypted secret
+  fromEmail: z.string().trim().email('Valid From email is required'),
+  fromName: z.string().trim().max(100).default('Mimirr Library'),
+  bookshelfRemotePathPrefix: z.string().trim().min(1, 'Bookshelf path prefix is required'),
+  mimirrLocalPathPrefix: z.string().trim().min(1, 'Local mount path prefix is required'),
+  maxAttachmentSizeMiB: z.number().min(1).max(35).default(17), // 17.0 MiB safe default for Gmail 25 MB MIME limit
+})
+
 // User schemas
 export const createUserSchema = z.object({
   username: z
@@ -120,8 +144,10 @@ export const updateUserSchema = z.object({
 export type LoginInput = z.infer<typeof loginSchema>
 export type RegisterInput = z.infer<typeof registerSchema>
 export type CreateRequestInput = z.infer<typeof createRequestSchema>
+export type CreateOnlyThisBookRequestInput = z.infer<typeof createOnlyThisBookRequestSchema>
 export type UpdateRequestInput = z.infer<typeof updateRequestSchema>
 export type BookshelfSettingsInput = z.infer<typeof bookshelfSettingsSchema>
 export type BookLoreSettingsInput = z.infer<typeof bookloreSettingsSchema>
+export type KindleSettingsInput = z.infer<typeof kindleSettingsSchema>
 export type CreateUserInput = z.infer<typeof createUserSchema>
 export type UpdateUserInput = z.infer<typeof updateUserSchema>

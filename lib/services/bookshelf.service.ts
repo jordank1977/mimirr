@@ -67,6 +67,7 @@ export class BookshelfService {
   static getRootFolders = BooksAPI.getRootFolders
   static addBook = BooksAPI.addBook
   static getAuthorBookStatus = BooksAPI.getAuthorBookStatus
+  static getBookFiles = BooksAPI.getBookFiles
 
   // ============================================================
   // Authors API (delegated to ./bookshelf/authors.ts)
@@ -92,4 +93,4 @@ export class BookshelfService {
 // e.g., import { BookshelfConfig } from '@/lib/services/bookshelf.service'
 // ============================================================
 
-export type { BookshelfConfig, QualityProfile } from '@/types/bookshelf.types'
+export type { BookshelfConfig, QualityProfile, BookFileResource } from '@/types/bookshelf.types'

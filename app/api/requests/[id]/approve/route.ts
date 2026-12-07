@@ -10,6 +10,7 @@ import {
   parseBookshelfInstance,
 } from '@/lib/services/bookshelf/instance-config'
 import { NotificationService } from '@/lib/services/notification.service'
+import { KindleService } from '@/lib/services/kindle.service'
 import { db, users } from '@/lib/db'
 import { eq } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
@@ -175,6 +176,15 @@ async function postHandler(
           qualityProfileName,
           '/requests'
         )
+
+        if (targetInstance === 'ebook') {
+          KindleService.processPendingDeliveries().catch((err) => {
+            logger.error('Failed to process pending Kindle deliveries after approval', {
+              requestId,
+              error: err instanceof Error ? err.message : String(err),
+            })
+          })
+        }
       } catch (error) {
         logger.error('Background Bookshelf addition failed', {
           requestId,

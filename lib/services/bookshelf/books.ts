@@ -1,4 +1,4 @@
-import { BookshelfConfig } from '@/types/bookshelf.types';
+import { BookshelfConfig, BookFileResource } from '@/types/bookshelf.types';
 import { fetchWithTimeout, apiGet, apiPost, apiPut } from './api';
 import { fetchLibraryWithCache } from './cache';
 import { logger } from '@/lib/utils/logger';
@@ -958,5 +958,75 @@ export async function triggerBookSearch(
     if (error.name === 'AbortError') return { success: false, error: 'Bookshelf Connection Timeout' };
     logger.error('Failed to trigger book search in Bookshelf', { error: error instanceof Error ? error.message : error, bookIds });
     return { success: false, error: error.message };
+  }
+}
+
+/**
+ * Fetch on-disk BookFile records attached to a specific Bookshelf bookId.
+ * Enforces a strict integer bookId guard (unfiltered /api/v1/bookfile returns HTTP 500)
+ * and an explicit 8-second AbortController timeout.
+ */
+export async function getBookFiles(
+  config: BookshelfConfig,
+  bookId: number
+): Promise<BookFileResource[]> {
+  if (!Number.isInteger(bookId) || bookId <= 0) {
+    throw new Error('Valid integer bookId is required');
+  }
+
+  const timeoutMs = 8_000;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const endpoint = `/api/v1/bookfile?bookId=${bookId}`;
+  const url = `${config.url.replace(/\/$/, '')}${endpoint}`;
+
+  try {
+    logger.debug('Fetching book files from Bookshelf', { bookId, endpoint });
+    const response = await fetch(url, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Api-Key': config.apiKey,
+      },
+    });
+
+    const text = await response.text();
+
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw new Error('Authentication failed: Invalid API key');
+      }
+      const snippet = text ? `: ${text.slice(0, 200).replace(/\s+/g, ' ').trim()}` : '';
+      throw new Error(
+        `Bookshelf API error: ${response.status} ${response.statusText}${snippet}`
+      );
+    }
+
+    if (!text || text.trim() === '') {
+      return [];
+    }
+
+    const parsed: unknown = JSON.parse(text);
+    if (!Array.isArray(parsed)) {
+      throw new Error('Unexpected non-array response from Bookshelf /api/v1/bookfile');
+    }
+
+    return parsed as BookFileResource[];
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      logger.error('Bookshelf getBookFiles request timed out', {
+        bookId,
+        timeoutMs,
+      });
+      throw new Error(`Bookshelf getBookFiles timed out after ${timeoutMs}ms`);
+    }
+    logger.error('Failed to fetch book files from Bookshelf', {
+      bookId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }

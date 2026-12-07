@@ -10,9 +10,11 @@ Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Ne
 - [system-rules.md](./system-rules.md) — ⚠ Safety non-negotiables: guarded git, protected files, sensor integrity, user approval
 - [feedback-git-safety.md](../memory/feedback-git-safety.md) — ⚠ Read-only git permitted, commits manual in IDE, scratch in .agents-dev/scripts/
 - [feedback-sandbox-verification.md](../memory/feedback-sandbox-verification.md) — ⚠ next build/lint break in sandbox; tsc sandboxed, build w/ bypass
+- [feedback-react-page-edits.md](../memory/feedback-react-page-edits.md) — ⚠ Unique edit targets on React returns; isolate action error state
 
 ## Bookshelf Integration
-- [reference-bookshelf-api.md](../memory/reference-bookshelf-api.md) — ⭐ Dual-instance API v1, Book-First, 404 self-healing, ManualImport/Rename traps
+- [reference-bookshelf-api.md](../memory/reference-bookshelf-api.md) — ⭐ Dual-instance API v1, Book-First, ManualImport/Rename, local source
+- [reference-kindle-delivery.md](../memory/reference-kindle-delivery.md) — ⭐ EPUB pre-flight, <17 MiB compress, SMTP queue, :ro jail
 
 ## Metadata & Search Routing
 - [reference-metadata-routing.md](../memory/reference-metadata-routing.md) — ⭐ ID prefixes (work:, edition:), foreignBookId cache matching
@@ -32,6 +34,7 @@ Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Ne
 ## Active Developer Context & Plans (.agents-dev/)
 - [active-context.md](../../.agents-dev/active-context.md) — ⚡ Current session state, active target milestone, key documents
 - [progress.md](../../.agents-dev/progress.md) — ⚡ Session history, active milestone tracking, completed phase logs
+- [plan-send-to-kindle.md](../../.agents-dev/plans/archive/plan-send-to-kindle.md) — 📋 Send to Kindle pipeline (Archived)
 - [plan-dual-readarr-instances.md](../../.agents-dev/plans/archive/plan-dual-readarr-instances.md) — 📋 Dual Readarr instances (Archived)
 - [plan-book-first-addition-flow.md](../../.agents-dev/plans/archive/plan-book-first-addition-flow.md) — 📋 Book-first addition (Archived)
 

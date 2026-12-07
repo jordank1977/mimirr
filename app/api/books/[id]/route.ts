@@ -4,6 +4,7 @@ import { requireAuth, handleAuthError } from '@/lib/middleware/auth.middleware'
 import { BookService } from '@/lib/services/book.service'
 import { BookshelfService } from '@/lib/services/bookshelf.service'
 import { getInstanceConfig } from '@/lib/services/bookshelf/instance-config'
+import { getPublicKindleInfo } from '@/lib/services/kindle/kindle-config'
 import { logger } from '@/lib/utils/logger'
 import { db, requests, libraryBooks, type BookshelfInstance } from '@/lib/db'
 import { and, eq, or, inArray, desc } from 'drizzle-orm'
@@ -175,18 +176,30 @@ async function getHandler(
         }
       }
 
+      const userKindleRequest = inst === 'ebook' ? userRequest[0] : undefined
+
       return {
         mimirrState,
         requestStatus,
         requestId,
         qualityProfileId,
         availableFormat,
+        ...(userKindleRequest
+          ? {
+              kindleDeliveryStatus: userKindleRequest.kindleDeliveryStatus,
+              kindleSentAt: userKindleRequest.kindleSentAt
+                ? userKindleRequest.kindleSentAt.toISOString()
+                : null,
+              kindleError: userKindleRequest.kindleError ?? null,
+            }
+          : {}),
       }
     }
 
-    const [ebookState, audiobookState] = await Promise.all([
+    const [ebookState, audiobookState, kindlePublic] = await Promise.all([
       resolveInstanceState('ebook'),
       resolveInstanceState('audiobook'),
+      getPublicKindleInfo(),
     ])
 
     const instanceStates: Record<BookshelfInstance, BookInstanceState> = {
@@ -218,6 +231,11 @@ async function getHandler(
       availableFormat: primaryState.availableFormat,
       mimirrState: primaryState.mimirrState,
       instanceStates,
+      canSendToKindle: Boolean(
+        ebookState.mimirrState === 'Available' &&
+          kindlePublic.enabled &&
+          kindlePublic.configured
+      ),
     }
 
     return NextResponse.json({ book: bookWithStatus })

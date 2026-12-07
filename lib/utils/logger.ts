@@ -55,6 +55,12 @@ const redactFields = [
   'headers.authorization',
   'headers["x-api-key"]',
   'headers["X-Api-Key"]',
+  'smtpPassword',
+  '*.smtpPassword',
+  '*.*.smtpPassword',
+  'smtpPass',
+  '*.smtpPass',
+  '*.*.smtpPass',
 ]
 
 // Query-string secrets embedded inside string values (e.g. `?apikey=abc123`).

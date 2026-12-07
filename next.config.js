@@ -34,8 +34,8 @@ const nextConfig = {
     } : false,
   },
 
-  // Ensure pino is treated as a server-side module to avoid bundler issues
-  serverExternalPackages: ['pino', 'pino-pretty', 'pino-roll'],
+  // Ensure native/Node server modules (pino, nodemailer, sharp/libvips) remain external in standalone builds
+  serverExternalPackages: ['pino', 'pino-pretty', 'pino-roll', 'nodemailer', 'sharp'],
 }
 
 module.exports = nextConfig

@@ -90,6 +90,7 @@ async function postHandler(request: NextRequest) {
         qualityProfileId: validatedData.qualityProfileId,
         instance: targetInstance,
         notes: validatedData.notes,
+        sendToKindle: validatedData.sendToKindle,
         monitoringOption: 'specificBook'
       })
 
@@ -107,6 +108,7 @@ async function postHandler(request: NextRequest) {
         notes: validatedData.notes,
         foreignAuthorId: validatedData.foreignAuthorId,
         foreignBookId: validatedData.foreignBookId,
+        sendToKindle: validatedData.sendToKindle,
       })
 
       // Update user preferences based on new request (non-blocking)

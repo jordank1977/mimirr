@@ -79,6 +79,9 @@ export interface BookInstanceState {
   requestId?: number
   qualityProfileId?: number
   availableFormat?: string
+  kindleDeliveryStatus?: 'none' | 'pending' | 'processing' | 'sent' | 'failed'
+  kindleSentAt?: string | null
+  kindleError?: string | null
 }
 
 // Simplified book type for our application
@@ -109,6 +112,7 @@ export interface Book {
   foreignAuthorId?: string
   instance?: BookshelfInstance
   instanceStates?: Record<BookshelfInstance, BookInstanceState>
+  canSendToKindle?: boolean
 }
 
 // Author type for recommendations

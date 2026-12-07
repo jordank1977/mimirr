@@ -3,6 +3,15 @@ import { sqliteTable, text, integer, uniqueIndex } from 'drizzle-orm/sqlite-core
 
 export type BookshelfInstance = 'ebook' | 'audiobook'
 
+export const KINDLE_DELIVERY_STATUSES = [
+  'none',
+  'pending',
+  'processing',
+  'sent',
+  'failed',
+] as const
+export type KindleDeliveryStatus = (typeof KINDLE_DELIVERY_STATUSES)[number]
+
 // Users table
 export const users = sqliteTable('users', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -19,6 +28,10 @@ export const users = sqliteTable('users', {
     .notNull()
     .default(sql`(unixepoch())`),
   lastLoginAt: integer('last_login_at', { mode: 'timestamp' }),
+  kindleEmail: text('kindle_email'),
+  autoSendToKindle: integer('auto_send_to_kindle', { mode: 'boolean' })
+    .notNull()
+    .default(false),
 })
 
 // Requests table
@@ -49,6 +62,17 @@ export const requests = sqliteTable('requests', {
   instance: text('instance', { enum: ['ebook', 'audiobook'] })
     .notNull()
     .default('ebook'),
+  sendToKindle: integer('send_to_kindle', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  kindleDeliveryStatus: text('kindle_delivery_status', {
+    enum: ['none', 'pending', 'processing', 'sent', 'failed'],
+  })
+    .notNull()
+    .default('none'),
+  kindleSentAt: integer('kindle_sent_at', { mode: 'timestamp' }),
+  kindleError: text('kindle_error'),
+  kindleAttempts: integer('kindle_attempts').notNull().default(0),
 })
 
 // Book cache table
@@ -233,7 +257,11 @@ export const syncJobs = sqliteTable('sync_jobs', {
 })
 
 // Type exports for use in application
-export type User = typeof users.$inferSelect
+type UserRow = typeof users.$inferSelect
+export type User = Omit<UserRow, 'kindleEmail' | 'autoSendToKindle'> & {
+  kindleEmail?: UserRow['kindleEmail']
+  autoSendToKindle?: UserRow['autoSendToKindle']
+}
 export type NewUser = typeof users.$inferInsert
 export type Session = typeof sessions.$inferSelect
 export type NewSession = typeof sessions.$inferInsert

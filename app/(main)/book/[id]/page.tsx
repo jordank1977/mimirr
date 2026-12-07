@@ -38,16 +38,26 @@ export default function BookPage({
   const [requesting, setRequesting] = useState(false)
   const [requestSuccess, setRequestSuccess] = useState(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
+  const [userKindleEmail, setUserKindleEmail] = useState<string | null>(null)
+  const [kindleEnabled, setKindleEnabled] = useState(false)
+  const [sendToKindle, setSendToKindle] = useState(false)
+  const [sendingToKindle, setSendingToKindle] = useState(false)
+  const [kindleFeedback, setKindleFeedback] = useState<{
+    type: 'success' | 'error'
+    text: string
+  } | null>(null)
 
   useEffect(() => {
     async function fetchData() {
       try {
-        // Fetch book details, quality profiles, and sync status in parallel
-        const [bookResponse, profilesResponse, syncStatusResponse] = await Promise.all([
-          fetch(`/api/books/${resolvedParams.id}`),
-          fetch('/api/settings/quality-profiles'),
-          fetch('/api/settings/sync-status'),
-        ])
+        // Fetch book details, quality profiles, sync status, and session in parallel
+        const [bookResponse, profilesResponse, syncStatusResponse, sessionResponse] =
+          await Promise.all([
+            fetch(`/api/books/${resolvedParams.id}`),
+            fetch('/api/settings/quality-profiles'),
+            fetch('/api/settings/sync-status'),
+            fetch('/api/auth/session'),
+          ])
 
         if (!bookResponse.ok) {
           throw new Error('Book not found')
@@ -92,6 +102,16 @@ export default function BookPage({
           const syncStatusData = await syncStatusResponse.json()
           setSyncStatus(syncStatusData)
         }
+
+        if (sessionResponse.ok) {
+          const sessionData = await sessionResponse.json()
+          const kEmail: string | null = sessionData.user?.kindleEmail ?? null
+          setUserKindleEmail(kEmail)
+          setKindleEnabled(
+            Boolean(sessionData.kindle?.enabled && sessionData.kindle?.configured)
+          )
+          setSendToKindle(Boolean(sessionData.user?.autoSendToKindle && kEmail))
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load book')
       } finally {
@@ -131,6 +151,9 @@ export default function BookPage({
           instance: selectedInstance,
           foreignAuthorId: book.foreignAuthorId,
           foreignBookId: book.foreignBookId || book.id,
+          ...(selectedInstance === 'ebook' && kindleEnabled && userKindleEmail
+            ? { sendToKindle }
+            : {}),
         }),
       })
 
@@ -240,6 +263,66 @@ export default function BookPage({
   const statusInfo = getStatusInfo()
   const canRequest = (!activeRequestStatus || activeRequestStatus === 'declined') && !isLocked
 
+  const ebookState = book.instanceStates?.ebook
+  const showOnDemandKindle = Boolean(
+    ebookState?.mimirrState === 'Available' && kindleEnabled && userKindleEmail
+  )
+  const isKindleResend = ebookState?.kindleDeliveryStatus === 'sent'
+
+  const handleSendToKindle = async () => {
+    setSendingToKindle(true)
+    setKindleFeedback(null)
+
+    try {
+      const response = await fetch(
+        `/api/books/${encodeURIComponent(book.id)}/send-to-kindle`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...(ebookState?.requestId ? { requestId: ebookState.requestId } : {}),
+            isResend: isKindleResend,
+          }),
+        }
+      )
+
+      const data = await response.json()
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to send book to Kindle')
+      }
+
+      const repairs =
+        Array.isArray(data.repairsApplied) && data.repairsApplied.length > 0
+          ? ` (${data.repairsApplied.join(', ')})`
+          : ''
+      setKindleFeedback({
+        type: 'success',
+        text: `${data.message || 'Sent to your Kindle'}${repairs}`,
+      })
+
+      try {
+        const refreshedResponse = await fetch(`/api/books/${resolvedParams.id}`)
+        if (refreshedResponse.ok) {
+          const refreshedData = await refreshedResponse.json()
+          setBook(refreshedData.book)
+        }
+      } catch (refreshError) {
+        logToClient('error', 'Failed to refresh book data after Kindle send:', {
+          error:
+            refreshError instanceof Error ? refreshError.message : refreshError,
+        })
+      }
+    } catch (err) {
+      setKindleFeedback({
+        type: 'error',
+        text:
+          err instanceof Error ? err.message : 'Failed to send book to Kindle',
+      })
+    } finally {
+      setSendingToKindle(false)
+    }
+  }
+
   return (
     <div className="space-y-8">
       <BookDetails book={book} />
@@ -310,7 +393,67 @@ export default function BookPage({
               >
                 {qualityProfiles.map((profile) => {
                   const key = getProfileKey(profile)
-                  return (
+                  const ebookState = book.instanceStates?.ebook
+  const showOnDemandKindle = Boolean(
+    ebookState?.mimirrState === 'Available' && kindleEnabled && userKindleEmail
+  )
+  const isKindleResend = ebookState?.kindleDeliveryStatus === 'sent'
+
+  const handleSendToKindle = async () => {
+    setSendingToKindle(true)
+    setKindleFeedback(null)
+
+    try {
+      const response = await fetch(
+        `/api/books/${encodeURIComponent(book.id)}/send-to-kindle`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...(ebookState?.requestId ? { requestId: ebookState.requestId } : {}),
+            isResend: isKindleResend,
+          }),
+        }
+      )
+
+      const data = await response.json()
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to send book to Kindle')
+      }
+
+      const repairs =
+        Array.isArray(data.repairsApplied) && data.repairsApplied.length > 0
+          ? ` (${data.repairsApplied.join(', ')})`
+          : ''
+      setKindleFeedback({
+        type: 'success',
+        text: `${data.message || 'Sent to your Kindle'}${repairs}`,
+      })
+
+      try {
+        const refreshedResponse = await fetch(`/api/books/${resolvedParams.id}`)
+        if (refreshedResponse.ok) {
+          const refreshedData = await refreshedResponse.json()
+          setBook(refreshedData.book)
+        }
+      } catch (refreshError) {
+        logToClient('error', 'Failed to refresh book data after Kindle send:', {
+          error:
+            refreshError instanceof Error ? refreshError.message : refreshError,
+        })
+      }
+    } catch (err) {
+      setKindleFeedback({
+        type: 'error',
+        text:
+          err instanceof Error ? err.message : 'Failed to send book to Kindle',
+      })
+    } finally {
+      setSendingToKindle(false)
+    }
+  }
+
+  return (
                     <option key={key} value={key}>
                       {profile.name}
                     </option>
@@ -321,11 +464,48 @@ export default function BookPage({
                 Select the quality profile to use for this book request
               </p>
             </div>
+
+            {canRequest &&
+              selectedInstance === 'ebook' &&
+              kindleEnabled &&
+              Boolean(userKindleEmail) && (
+                <div className="border-t border-border pt-4 mt-4 flex items-start gap-3">
+                  <input
+                    id="request-send-to-kindle"
+                    type="checkbox"
+                    checked={sendToKindle}
+                    onChange={(e) => setSendToKindle(e.target.checked)}
+                    disabled={requesting}
+                    className="mt-0.5 w-4 h-4 accent-primary cursor-pointer rounded"
+                  />
+                  <label
+                    htmlFor="request-send-to-kindle"
+                    className="text-sm text-foreground cursor-pointer"
+                  >
+                    Email to my Kindle automatically when available{' '}
+                    <span className="text-xs text-foreground-muted">
+                      ({userKindleEmail})
+                    </span>
+                  </label>
+                </div>
+              )}
           </CardContent>
         </Card>
       )}
 
-      <div className="flex gap-4">
+      {kindleFeedback && (
+        <div
+          className={`px-4 py-3 rounded-md border text-sm ${
+            kindleFeedback.type === 'success'
+              ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800 text-green-600 dark:text-green-400'
+              : 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-600 dark:text-red-400'
+          }`}
+        >
+          {kindleFeedback.text}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-4">
         <Button
           size="lg"
           className="flex-1"
@@ -348,6 +528,20 @@ export default function BookPage({
                   ? 'Request Upcoming Release'
                   : 'Request Book'}
         </Button>
+        {showOnDemandKindle && (
+          <Button
+            size="lg"
+            variant="outline"
+            onClick={handleSendToKindle}
+            disabled={sendingToKindle}
+          >
+            {sendingToKindle
+              ? 'Preparing & Sending...'
+              : isKindleResend
+                ? 'Resend to Kindle'
+                : 'Send to Kindle'}
+          </Button>
+        )}
         <Button variant="outline" onClick={() => window.history.back()}>
           Go Back
         </Button>

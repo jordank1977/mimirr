@@ -7,7 +7,7 @@ metadata:
 
 # Project Milestones & Current State
 
-Updated: 2026-11-27
+Updated: 2026-12-06
 
 ## Current Verified State
 * **Governance Harness & Skills Migration**: Upgraded repository governance harness to align with 2026 Harness Engineering, Anti-Reward Hacking (sensor immutability, no compiler bypasses), and Cognitive Debt guardrails. Fully migrated legacy `.agents/workflows/` to modular Antigravity Workspace Skills in `.agents/skills/` (`/wrapup`, `/sanitize-codebase`, `/setup-agent-governance`) with progressive disclosure, zero startup token bloat, and `.agents-dev/` context/plan indexing in `memory-index.md`.
@@ -21,13 +21,11 @@ Updated: 2026-11-27
 * **Logging System Overhaul (Phase 1–6 Complete, 2026-10-15)**: Full 6-phase overhaul implemented and verified across `lib/utils/logger.ts`, `instrumentation.ts`, `lib/middleware/logging.middleware.ts`, `app/api/logs/**`, `app/(main)/settings/logs/page.tsx`, and telemetry ingest.
 * **Book-First Addition Flow & Audit Hardening (2026-10-18)**: Implemented native Book-First addition flow (`POST /api/v1/book`) matching Readarr UI ("Only This Book", "Monitor New Books: None"), replacing legacy multi-step author addition and polling loops. Applied all audit hardening fixes: strongly-typed property access, error propagation in `searchBooks`, homonym candidate isolation, Readarr `PostValidator` guarantees on addition payloads, sequential approval queuing on `globalThis`, and Discord webhook thumbnail guards.
 * **Dual Readarr/Bookshelf Instances & Live Production Audit (Phases 1–13 Complete, 2026-11-27)**: Separated eBooks and Audiobooks into independent Readarr/Bookshelf stacks (`ebook` & `audiobook`) with idempotent SQLite schema migration, unified `${instance}:${profileId}` user profile dropdown, cross-instance `foreignBookId` collision guards, and cross-instance request re-homing (archived in `.agents-dev/plans/archive/plan-dual-readarr-instances.md`). Completed live production audit and API remediation across both stacks (`0` mismatches, `0` unmapped files, `0` legacy `bookinfo.pro` IDs, `0` pending renames).
+* **Send to Kindle Delivery Pipeline (Phases 0–8 Complete, 2026-12-06)**: Implemented automated & on-demand Send to Kindle delivery (`nodemailer`, `jszip`, `fast-xml-parser`, `sharp`, Debian 12 `/opt/mobi-venv`), SQLite `users`/`requests` schema & cold-boot recovery, `:ro` path-jail (`resolveJailedLocalBookPath`), non-destructive pre-flight pipeline (`format-converter`, `epub-preflight` OCF/E999/cover/DRM, `<17.0 MiB` `image-compressor`), paced `globalThis` SMTP queue & `RequestService`/`SyncService` sweeps, Admin `/settings/kindle` diagnostics, and User Kindle profile/request UI. Verified via `npx tsc --noEmit` (`0` errors), `npm run build` (`exit 0`), 5/5 `.agents-dev/scripts/scratch.ts` checks, and Desktop/Laptop/Mobile `/browser` QA (archived in `.agents-dev/plans/archive/plan-send-to-kindle.md`; `.agents/memory/reference-kindle-delivery.md`).
 
 ## Active Target Milestone
-* **Historical Request Attribution Restoration & `SyncService` Ghost Flip-Flop Fix**:
-  - Restore original `admin-user`/`lerbs` `user_id` ownership on historical `system_sync` requests matched via `notifications` in production Mimirr DB (from the `bookinfo.pro` → `rreading-glasses` migration).
-  - Fix the 15-minute monitored file-less ghost add/delete oscillation in `SyncService.reconcileWithReadarr` (Step 2 Scorched Earth Purge vs. Step 4 Ghost Import).
-* **Secondary Target**: Live end-to-end verification of Book-First dual-instance requests against Bookshelf staging stack.
-* **Backlog**: Verify/encrypt `bookshelf_api_key` and `bookshelf_audiobooks_api_key` at rest across all settings paths.
+* **Active Target**: Historical user request attribution (`admin-user`/`standard-user`) restoration & `SyncService.reconcileWithReadarr` 15-minute monitored file-less ghost flip-flop fix.
+* **Backlog**: Live E2E verification of Send to Kindle & Book-First dual-instance requests against Bookshelf staging stack; verify/encrypt `bookshelf_api_key` and `bookshelf_audiobooks_api_key` at rest across all settings paths; minor UI dark-mode/disabled-field polish (`allow clearing disabled Kindle fields`, dark-mode alert/pill contrast).
 
 **Why:**
 Maintaining a verified milestone baseline allows any agent session to immediately resume work without guessing which features are stable or in-flight.

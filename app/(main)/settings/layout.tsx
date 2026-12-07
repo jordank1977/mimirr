@@ -16,6 +16,7 @@ const tabs: Tab[] = [
   { name: 'Bookshelf (eBooks)', path: '/settings/bookshelf', adminOnly: true },
   { name: 'Bookshelf (Audiobooks)', path: '/settings/bookshelf-audiobooks', adminOnly: true },
   { name: 'BookLore', path: '/settings/booklore', adminOnly: true },
+  { name: 'Kindle', path: '/settings/kindle', adminOnly: true },
   { name: 'Users', path: '/settings/users', adminOnly: true },
   { name: 'Logs', path: '/settings/logs', adminOnly: true },
 ]

@@ -29,7 +29,7 @@ At the start of a session or after a context reset:
 You have full terminal access. Use it confidently for project work: builds, tests, file operations, scaffolding, code generation, and tooling. The guardrails below are the only limits.
 * **Native Shell & Prefix-Matching:** The active harness shell on Windows is `pwsh` (PowerShell). Write commands directly for `pwsh`; avoid wrapping commands in `powershell -Command "..."`, `eval`, `env`, or `$(...)` command substitutions, which break prefix-matching auto-approvals.
 * **Sandbox Execution Protocol:** Attempt commands inside the terminal sandbox first (`BypassSandbox: false`), while respecting documented `BypassSandbox: true` exceptions in `.agents/memory/feedback-sandbox-verification.md` (such as `npm run build`).
-* **Project boundary:** Work freely inside `C:\Vibing\bongo-mimirr`. ANY create/modify/delete operation outside this directory requires explicit user approval first — including other folders under `C:\Vibing\`, temp/user-profile locations, and other repositories.
+* **Project boundary:** Work freely inside `<repo-root>`. ANY create/modify/delete operation outside this directory requires explicit user approval first — including sibling folders outside the workspace, temp/user-profile locations, and other repositories.
 * **System integrity — never touch:** Registry, machine-wide environment variables, Windows services, drivers, scheduled tasks, firewall rules, system files, and disk-level tools (`format`, `diskpart`, `cipher /w`). If a task seems to require one, stop, explain exactly why, and get explicit user confirmation before proceeding.
 * **Protected files:** Never delete, overwrite, or move `.env.local`, `dbs.sqlite`, any `*.sqlite`/`*.db` file, or anything inside `.git/` (see §2 and §5).
 * **Irreversible actions:** For destructive operations that cannot be undone (bulk deletes, overwrites without backup), state exactly what will be removed or replaced and get user confirmation before executing — even inside the project.
@@ -54,7 +54,7 @@ You have full terminal access. Use it confidently for project work: builds, test
 
 ## 8. 🧹 Codebase Cleanliness
 - **No artifacts in the repo:** Never create diagnostic documents, markdown logs, handoff reports, or arbitrary temp files inside the repository. All narrative breakdowns, task summaries, and statuses are communicated directly in the chat interface. 
-  - **EXCEPTION (Test Scripts):** When writing and executing temporary test scripts, you must exclusively write to and overwrite `.agents-dev/scripts/scratch.ts` or `C:\Vibing\bongo-mimirr\agent-scratch.ts` (never leave diagnostic scripts scattered across the repo, and remove root test files after execution). Do not use the internal `.gemini/brain` scratch folder.
+  - **EXCEPTION (Test Scripts):** When writing and executing temporary test scripts, you must exclusively write to and overwrite `.agents-dev/scripts/scratch.ts` or `<repo-root>/agent-scratch.ts` (never leave diagnostic scripts scattered across the repo, and remove root test files after execution). Do not use the internal `.gemini/brain` scratch folder.
 - **Agent isolation:** All agent instructions, rules, skills, and memory files must remain strictly isolated inside `.agents/` or `.agents-dev/`. Never create `AGENTS.md`, `GEMINI.md`, session logs, or markdown documentation inside main project directories (`app/`, `lib/`, `docs/`, `components/`, etc.).
 - **Surgical edits:** Change only what the task requires. Leave unrelated files and configuration untouched.
 

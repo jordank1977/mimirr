@@ -11,6 +11,14 @@ services:
     volumes:
       # Persist SQLite database
       - mimirr-data:/app/config
+      # Optional (Send to Kindle): Mount your Bookshelf eBook root directory strictly read-only (:ro).
+      # Map the Bookshelf container path prefix -> /books in Mimirr Settings -> Kindle.
+      # Note: scripts/docker-entrypoint.sh never chowns media mounts; keep :ro intact.
+      # - /path/to/ebooks:/books:ro
+    # Optional (Send to Kindle): If Bookshelf runs as 1000:1000 with restrictive umask 027 (chmod 640/750),
+    # grant Mimirr's runtime user (nextjs, uid=1001) supplementary group read access without modifying host ownership:
+    # group_add:
+    #   - "1000"
     environment:
       - NODE_ENV=production
       - DATABASE_URL=file:/app/config/db.sqlite

@@ -50,6 +50,36 @@ The application will be available at `http://localhost:8788`
 2. Complete the setup wizard to create your administrator account
 3. Configure Bookshelf integration in Settings → Bookshelf (eBooks) and/or Settings → Bookshelf (Audiobooks)
 
+## Optional: Send to Kindle Setup
+
+### 1. Read-Only eBook Library Mount (`:ro`) & Group Permissions
+
+Bookshelf's API v1 does not expose an HTTP endpoint for downloading eBook files. Instead, Mimirr reads your eBook files directly from a strictly read-only (`:ro`) bind mount and executes all format conversions, EPUB repairs, cover injections, and image compression non-destructively in memory or ephemeral `/tmp` directories.
+
+In `docker-compose.yml`, mount your Bookshelf eBook root directory as `:ro`:
+
+```yaml
+services:
+  mimirr:
+    volumes:
+      - mimirr-data:/app/config
+      - /path/to/ebooks:/books:ro
+    # If Bookshelf writes files as 1000:1000 with umask 027 (chmod 640/750),
+    # grant Mimirr's runtime user (nextjs, uid=1001) supplementary group read access:
+    group_add:
+      - "1000"
+```
+
+> **Note:** `scripts/docker-entrypoint.sh` only `chown`s `/app/config` and never modifies permissions on mounted media volumes, so `:ro` mounts remain untouched.
+
+Once running, open **Settings → Kindle** and configure **Bookshelf (eBooks) Path Prefix** (the path as seen inside Bookshelf) to map to **Mimirr Local Mount Path** (`/books`).
+
+### 2. SMTP & Gmail `Sent Mail` Auto-Delete Filter
+
+- **Gmail SMTP**: Requires 2-Step Verification and a 16-character App Password (`smtp.gmail.com`, port `587` with STARTTLS or `465` with implicit SSL/TLS).
+- **SPF/DKIM Alignment & Amazon Whitelist**: Set **From Email** to match your authenticated SMTP identity, and add it to *Amazon → Manage Your Content and Devices → Preferences → Personal Document Settings → Approved Personal Document E-mail List* (supports both `@kindle.com` and `@free.kindle.com` recipient addresses).
+- **Prevent Gmail Quota Exhaustion**: Gmail saves every outbound eBook attachment in `Sent Mail` against your 15 GB Google storage quota. Create a Gmail filter matching `from:me to:kindle.com has:attachment` (or `from:me has:attachment`) with the action **Delete it** so delivered attachments do not accumulate.
+
 ## Manual Docker Deployment
 
 ### Build Image

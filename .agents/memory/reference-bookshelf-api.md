@@ -10,8 +10,9 @@ metadata:
 Pointers and architecture rules for communicating with Bookshelf (formerly Readarr).
 
 ## Core Integration Points
+* **Local Read-Only Source Reference (Added 2026-11-27)**: A read-only, research-only copy of the official Bookshelf (Readarr) codebase lives at `.agents-dev/research/bookshelf/` (gitignored via `.agents-dev/`). Key reference paths: `src/Readarr.Api.V1/` (API controllers, resources, validators), `src/NzbDrone.Core/` (domain services, import/rename/monitoring logic), `frontend/` (UI API payload conventions), and `schemas/`. Never modify files in this directory.
 * **Test Stack**: A dedicated Bookshelf testing stack runs locally/on LAN for verifying Mimirr integrations. The base URL and API key are configured in `.env.local`.
-* **Timeout Requirement**: Every backend `fetch()` request to Bookshelf must include an `AbortController` with an ~8-second timeout to prevent request hanging.
+* **Timeout Requirement**: Every backend `fetch()` request to Bookshelf must include an `AbortController` with an ~8-second timeout to prevent request hanging. Note: `fetchWithTimeout` in `lib/services/bookshelf/api.ts` defaults to `60000ms` and overwrites `options.signal`, so strict ~8s helpers (such as `BooksAPI.getBookFiles`) manage their own `8_000ms` `AbortController` directly.
 * **Singleton Services**: Background sync services (such as `SyncService` in `instrumentation.ts`) must use `globalThis` guards to prevent duplicate interval execution across Next.js reloads.
 
 ## Direct Import & Addition Mechanics
@@ -41,5 +42,6 @@ Pointers and architecture rules for communicating with Bookshelf (formerly Reada
 * **Relinking Existing On-Disk BookFiles**: `PUT /api/v1/bookfile/{id}` ignores `bookId` changes (no-op), and `DELETE /api/v1/bookfile/{id}` deletes the physical file from disk. To safely re-link an on-disk file to another book without deleting it, dispatch `POST /api/v1/command` with `{ name: "ManualImport", importMode: "move", replaceExistingFiles: true, files: [{ path, authorId, bookId, foreignEditionId, quality, indexerFlags, disableReleaseSwitching: true }] }`.
 * **Same-Folder Multi-Part Renames**: Bulk `RenameAuthor` / `RenameFiles` fails on off-by-one downward track shifts (e.g., `(10).mp3` → `(9).mp3`) due to alphabetical collision. Resolve by invoking `POST /api/v1/command` `{ name: "RenameFiles", authorId, files: [bookFileId] }` one file at a time in ascending numeric order into the vacant slot.
 * **Bookshelf UI `PUT /api/v1/book/:id` `ArgumentNullException`**: Bookshelf `v0.4.21.182` throws `EditionResourceMapper.ToModel(null)` if a book edit is saved before editions load; Mimirr's `setBookMonitored` avoids this by preferring `PUT /api/v1/book/monitor` and always populating `editions` on fallback.
+* **No HTTP File-Download Endpoint (Verified 2026-12-06)**: `BookFileController` (`GET /api/v1/bookfile?bookId=<id>`) returns JSON metadata (`path`, `size`, `quality`) only — Bookshelf has no endpoint to stream eBook bytes over HTTP (only `MediaCover` and log files). Reading book files requires a `:ro` filesystem mount + path prefix mapping; supported text extensions in `MediaFileExtensions.cs` are `.epub`, `.kepub`, `.mobi`, `.azw3`, and `.pdf`.
 
 Related: [[reference-metadata-routing]], [[feedback-git-safety]].

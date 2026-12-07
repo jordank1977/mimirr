@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { RequestStatusBadge } from '@/components/request/request-status-badge'
+import { KindleDeliveryBadge } from '@/components/request/request-card'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { BookOpen, CheckCircle, XCircle } from 'lucide-react'
 import type { RequestWithBook } from '@/lib/services/request.service'
@@ -369,12 +370,13 @@ export default function AllRequestsPage() {
                           {request.bookAuthor || 'Unknown Author'}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <div className="flex items-center justify-end flex-wrap gap-1.5 flex-shrink-0">
                         {request.profileName && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary border border-primary/20">
                             {request.profileName}
                           </span>
                         )}
+                        <KindleDeliveryBadge request={request} />
                         <RequestStatusBadge status={request.status} />
                       </div>
                     </div>
@@ -407,6 +409,13 @@ export default function AllRequestsPage() {
                           Note: {request.notes}
                         </p>
                       )}
+                      {(request.instance ?? 'ebook') === 'ebook' &&
+                        request.kindleDeliveryStatus === 'failed' &&
+                        request.kindleError && (
+                          <div className="mt-2 p-2 bg-red-100 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-xs rounded border border-red-200 dark:border-red-800/30 whitespace-pre-wrap">
+                            Kindle delivery failed: {request.kindleError}
+                          </div>
+                        )}
                     </div>
 
                     {/* Admin Actions */}

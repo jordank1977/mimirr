@@ -2,7 +2,7 @@
 import { logToClient } from "@/lib/utils/client-logger"
 
 import { useEffect, useState } from 'react'
-import { RequestList } from '@/components/request/request-list'
+import { RequestCard } from '@/components/request/request-card'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { BookOpen, CheckCircle, XCircle } from 'lucide-react'
@@ -13,6 +13,7 @@ export default function RequestsPage() {
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<string>('pending')
   const [polling, setPolling] = useState(false)
+  const [canSendToKindle, setCanSendToKindle] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<{ show: boolean; id: number | null }>({
     show: false,
     id: null,
@@ -29,6 +30,7 @@ export default function RequestsPage() {
 
   useEffect(() => {
     fetchRequests()
+    fetchKindleSession()
   }, [])
 
   // Auto-refresh requests every 10 seconds to show new/updated requests, but pause when tab is hidden
@@ -53,6 +55,40 @@ export default function RequestsPage() {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [])
+
+  async function fetchKindleSession() {
+    try {
+      const response = await fetch('/api/auth/session')
+      if (!response.ok) return
+      const data = await response.json()
+      setCanSendToKindle(
+        Boolean(
+          data.kindle?.enabled &&
+            data.kindle?.configured &&
+            data.user?.kindleEmail
+        )
+      )
+    } catch (error) {
+      logToClient('error', 'Failed to fetch Kindle session info:', {
+        error: error instanceof Error ? error.message : error,
+      })
+    }
+  }
+
+  async function handleKindleActionComplete(result: {
+    type: 'success' | 'error'
+    message: string
+  }) {
+    setToast({
+      show: true,
+      type: result.type,
+      message: result.message,
+    })
+    setTimeout(() => {
+      setToast((prev) => ({ ...prev, show: false }))
+    }, 5000)
+    await fetchRequests()
+  }
 
   async function fetchRequests() {
     try {
@@ -251,15 +287,27 @@ export default function RequestsPage() {
       </div>
 
       {/* Requests List */}
-      <RequestList
-        requests={filteredRequests}
-        onDelete={handleDelete}
-        emptyMessage={
-          filter === 'all'
-            ? "You haven't made any requests yet. Start by searching for books!"
-            : `No ${filter} requests found.`
-        }
-      />
+      {filteredRequests.length === 0 ? (
+        <div className="text-center py-12">
+          <p className="text-foreground-muted">
+            {filter === 'all'
+              ? "You haven't made any requests yet. Start by searching for books!"
+              : `No ${filter} requests found.`}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {filteredRequests.map((request) => (
+            <RequestCard
+              key={request.id}
+              request={request}
+              onDelete={handleDelete}
+              canSendToKindle={canSendToKindle}
+              onKindleActionComplete={handleKindleActionComplete}
+            />
+          ))}
+        </div>
+      )}
 
       <ConfirmDialog
         open={deleteConfirm.show}

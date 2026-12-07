@@ -5,8 +5,12 @@ FROM node:20-slim AS base
 FROM base AS deps
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
+    python3-venv \
+    python3-pip \
     make \
     g++ \
+    && python3 -m venv /opt/mobi-venv \
+    && /opt/mobi-venv/bin/pip install --no-cache-dir mobi \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
@@ -34,8 +38,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# Install gosu for user switching in entrypoint
-RUN apt-get update && apt-get install -y --no-install-recommends gosu && rm -rf /var/lib/apt/lists/*
+# Install gosu for user switching in entrypoint and minimal Python runtime for Kindle AZW3/MOBI unpacking
+RUN apt-get update && apt-get install -y --no-install-recommends gosu python3-minimal && rm -rf /var/lib/apt/lists/*
+COPY --from=deps /opt/mobi-venv /opt/mobi-venv
+ENV MOBI_UNPACK_BIN="/opt/mobi-venv/bin/mobiunpack"
 
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs

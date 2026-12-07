@@ -8,6 +8,7 @@ metadata:
 Inside the agent terminal sandbox, `next build` / `next lint` fail to detect the installed `typescript` package (5.9.3 resolves fine via `node -e "require.resolve('typescript')"`). Consequences observed 2026-10-14:
 * `npm run build` → false `Module not found: Can't resolve '@/lib/utils/logger'` errors (tsconfig `paths` aliases never load; only the first `@/` import per file is reported, so it looks file-specific).
 * `npm run lint` → "Installing devDependencies (npm): typescript, @types/react, @types/node" and hangs (no network). Can mutate `package.json` if left running.
+* `npm install <pkg>` → hangs silently inside the sandbox with empty log output (no network; `npm` retries HTTP requests indefinitely). Observed 2026-12-06: if a sandboxed `npm install` shows no progress within ~10–15s, cancel the task and rerun with `BypassSandbox: true` (keeping `toolSummary` identical).
 
 `npx tsc --noEmit` and `npx tsx <file>` work normally in the sandbox.
 

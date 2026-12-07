@@ -5,6 +5,7 @@ import { BookshelfService } from './bookshelf.service'
 import { getConfiguredInstances, getInstanceConfig } from './bookshelf/instance-config'
 import type { BookshelfConfig } from '@/types/bookshelf.types'
 import { formatCoverImageUrl } from '@/lib/utils/format-cover-image'
+import { KindleService } from './kindle.service'
 
 let lastReconciliationTime: number = 0
 const RECONCILIATION_INTERVAL_MS = 15 * 60 * 1000 // 15 minutes
@@ -421,12 +422,21 @@ export class SyncService {
                 : req.qualityProfileId
 
             if (!existingOnOther) {
+              const audiobookKindleReset =
+                otherInstance === 'audiobook'
+                  ? {
+                      sendToKindle: false,
+                      kindleDeliveryStatus: 'none' as const,
+                      kindleError: null,
+                    }
+                  : {}
               await db
                 .update(requests)
                 .set({
                   instance: otherInstance,
                   bookshelfId: otherBookshelfId,
                   qualityProfileId: otherProfileId,
+                  ...audiobookKindleReset,
                 })
                 .where(eq(requests.id, req.id))
               otherInstanceRequests.push({
@@ -434,6 +444,7 @@ export class SyncService {
                 instance: otherInstance,
                 bookshelfId: otherBookshelfId,
                 qualityProfileId: otherProfileId,
+                ...audiobookKindleReset,
               })
               logger.info('Re-homed request to opposite Bookshelf instance instead of hard-purging', {
                 requestId: req.id,
@@ -446,12 +457,21 @@ export class SyncService {
               // Replace system_sync ghost on opposite instance with the real user's request
               await db.delete(requests).where(eq(requests.id, existingOnOther.id))
               const resolvedBookshelfId = otherBookshelfId ?? existingOnOther.bookshelfId
+              const audiobookKindleReset =
+                otherInstance === 'audiobook'
+                  ? {
+                      sendToKindle: false,
+                      kindleDeliveryStatus: 'none' as const,
+                      kindleError: null,
+                    }
+                  : {}
               await db
                 .update(requests)
                 .set({
                   instance: otherInstance,
                   bookshelfId: resolvedBookshelfId,
                   qualityProfileId: otherProfileId,
+                  ...audiobookKindleReset,
                 })
                 .where(eq(requests.id, req.id))
               const idx = otherInstanceRequests.findIndex((r) => r.id === existingOnOther.id)
@@ -461,6 +481,7 @@ export class SyncService {
                   instance: otherInstance,
                   bookshelfId: resolvedBookshelfId,
                   qualityProfileId: otherProfileId,
+                  ...audiobookKindleReset,
                 }
               }
               logger.info('Replaced system_sync ghost on opposite instance with user request', {
@@ -471,12 +492,21 @@ export class SyncService {
                 foreignBookId: reqForeignId,
               })
             } else if (req.userId !== systemUserId && existingOnOther.userId !== req.userId) {
+              const audiobookKindleReset =
+                otherInstance === 'audiobook'
+                  ? {
+                      sendToKindle: false,
+                      kindleDeliveryStatus: 'none' as const,
+                      kindleError: null,
+                    }
+                  : {}
               await db
                 .update(requests)
                 .set({
                   instance: otherInstance,
                   bookshelfId: otherBookshelfId,
                   qualityProfileId: otherProfileId,
+                  ...audiobookKindleReset,
                 })
                 .where(eq(requests.id, req.id))
               logger.info('Re-homed additional user request to opposite Bookshelf instance', {
@@ -810,6 +840,13 @@ export class SyncService {
                   foreignBookId: foreignId,
                   qualityProfileId: book.qualityProfileId || fallbackQualityProfileId,
                   status: ghostStatus,
+                  ...(instance === 'audiobook'
+                    ? {
+                        sendToKindle: false,
+                        kindleDeliveryStatus: 'none' as const,
+                        kindleError: null,
+                      }
+                    : {}),
                 }
                 if (candidateFromOther.notes && candidateFromOther.notes.includes('MIMIRR_MANUAL_INTERVENTION_REQUIRED')) {
                   claimFields.notes = ''
@@ -859,7 +896,9 @@ export class SyncService {
             completedAt: addedDate,
             foreignBookId: foreignId,
             foreignAuthorId: String(book.authorId || ''),
-            notes: null // Start clean, no notes unless needed
+            notes: null, // Start clean, no notes unless needed
+            sendToKindle: false,
+            kindleDeliveryStatus: 'none',
           }
 
           ghostsToImport.push(ghostRequest)
@@ -897,6 +936,14 @@ export class SyncService {
             logger.error('Failed to retrieve BookLore config for automated scan during background sync', { error: err });
           });
         });
+      }
+
+      if (instance === 'ebook') {
+        KindleService.processPendingDeliveries().catch((err) => {
+          logger.error('Automated Kindle delivery sweep failed during background sync', {
+            error: err instanceof Error ? err.message : err,
+          })
+        })
       }
 
       logger.info('Baseline Sync & Active State Reconciliation complete')

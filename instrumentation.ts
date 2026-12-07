@@ -28,6 +28,19 @@ export async function register() {
       })
     }
 
+    // Ensure SQLite schema supports Send to Kindle columns & cold-boot crash recovery
+    try {
+      const { ensureKindleSchema } = await import('./lib/db/ensure-kindle-schema')
+      await ensureKindleSchema()
+    } catch (kindleMigrationError) {
+      logger.warn('Failed to run startup Kindle schema check', {
+        error:
+          kindleMigrationError instanceof Error
+            ? kindleMigrationError.message
+            : String(kindleMigrationError),
+      })
+    }
+
     // Hydrate persisted log_level setting from SQLite on server startup
     try {
       const { db, settings } = await import('./lib/db')

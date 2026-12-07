@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withLogging } from '@/lib/middleware/logging.middleware'
-import { requireAuth } from '@/lib/middleware/auth.middleware'
+import { requireAuth, AuthError, handleAuthError } from '@/lib/middleware/auth.middleware'
 import { db, users } from '@/lib/db'
 import { eq, and, or } from 'drizzle-orm'
 import { hashPassword, verifyPassword } from '@/lib/utils/crypto'
+import { kindleEmailSchema } from '@/lib/utils/validation'
 import { logger } from '@/lib/utils/logger'
 import { z } from 'zod'
 
@@ -14,6 +15,8 @@ const updateProfileSchema = z.object({
   email: z.string().email(),
   currentPassword: z.string().optional(),
   newPassword: z.string().min(6).max(100).optional(),
+  kindleEmail: z.union([kindleEmailSchema, z.literal(''), z.null()]).optional(),
+  autoSendToKindle: z.boolean().optional(),
 })
 
 async function patchHandler(request: NextRequest) {
@@ -35,7 +38,14 @@ async function patchHandler(request: NextRequest) {
       )
     }
 
-    const { username, email, currentPassword, newPassword } = validationResult.data
+    const {
+      username,
+      email,
+      currentPassword,
+      newPassword,
+      kindleEmail,
+      autoSendToKindle,
+    } = validationResult.data
 
     // Check if username or email is already taken by another user
     const conflictingUsers = await db
@@ -96,6 +106,19 @@ async function patchHandler(request: NextRequest) {
       passwordHash = await hashPassword(newPassword)
     }
 
+    const nextKindleEmail =
+      kindleEmail !== undefined
+        ? kindleEmail === '' || kindleEmail === null
+          ? null
+          : kindleEmail
+        : (currentUser.kindleEmail ?? null)
+    const nextAutoSendToKindle =
+      nextKindleEmail === null
+        ? false
+        : autoSendToKindle !== undefined
+          ? autoSendToKindle
+          : Boolean(currentUser.autoSendToKindle)
+
     // Update user
     await db
       .update(users)
@@ -103,6 +126,8 @@ async function patchHandler(request: NextRequest) {
         username,
         email,
         passwordHash,
+        kindleEmail: nextKindleEmail,
+        autoSendToKindle: nextAutoSendToKindle,
         updatedAt: new Date(),
       })
       .where(eq(users.id, userId))
@@ -111,8 +136,14 @@ async function patchHandler(request: NextRequest) {
 
     return NextResponse.json({
       message: 'Profile updated successfully',
+      kindleEmail: nextKindleEmail,
+      autoSendToKindle: nextAutoSendToKindle,
     })
   } catch (error) {
+    if (error instanceof AuthError) {
+      return handleAuthError(error)
+    }
+
     logger.error('Failed to update profile', { error: error instanceof Error ? error.message : error })
     return NextResponse.json(
       { error: 'Failed to update profile' },

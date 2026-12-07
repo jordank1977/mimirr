@@ -6,6 +6,8 @@ import { BookshelfService } from './bookshelf.service'
 import { getInstanceConfig, parseBookshelfInstance } from './bookshelf/instance-config'
 import { NotificationService } from './notification.service'
 import { formatCoverImageUrl } from '@/lib/utils/format-cover-image'
+import { KINDLE_EMAIL_REGEX } from '@/lib/utils/validation'
+import { KindleService } from './kindle.service'
 
 export interface RequestWithBook extends Request {
   bookTitle: string
@@ -17,6 +19,39 @@ export interface RequestWithBook extends Request {
 }
 
 export class RequestService {
+  private static async resolveInitialKindleRequestFlags(
+    userId: number,
+    targetInstance: BookshelfInstance,
+    requestedSendToKindle?: boolean
+  ): Promise<{ sendToKindle: boolean; kindleDeliveryStatus: 'none' | 'pending' }> {
+    if (targetInstance !== 'ebook') {
+      return { sendToKindle: false, kindleDeliveryStatus: 'none' }
+    }
+
+    const userRows = await db
+      .select({
+        kindleEmail: users.kindleEmail,
+        autoSendToKindle: users.autoSendToKindle,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1)
+
+    const user = userRows[0]
+    const hasValidKindleEmail = Boolean(
+      user?.kindleEmail && KINDLE_EMAIL_REGEX.test(user.kindleEmail.trim())
+    )
+    const shouldSend =
+      requestedSendToKindle !== undefined
+        ? Boolean(requestedSendToKindle && hasValidKindleEmail)
+        : Boolean(user?.autoSendToKindle && hasValidKindleEmail)
+
+    return {
+      sendToKindle: shouldSend,
+      kindleDeliveryStatus: shouldSend ? 'pending' : 'none',
+    }
+  }
+
   /**
    * Helper function to normalize dates to YYYY-MM-DD
    */
@@ -43,6 +78,7 @@ export class RequestService {
     notes?: string
     foreignAuthorId?: string
     foreignBookId?: string
+    sendToKindle?: boolean
   }): Promise<Request> {
     try {
       const targetInstance = parseBookshelfInstance(data.instance)
@@ -79,6 +115,12 @@ export class RequestService {
         }
       }
 
+      const kindleFlags = await this.resolveInitialKindleRequestFlags(
+        data.userId,
+        targetInstance,
+        data.sendToKindle
+      )
+
       const newRequest: NewRequest = {
         userId: data.userId,
         bookId: data.bookId,
@@ -89,6 +131,8 @@ export class RequestService {
         requestedAt: new Date(),
         foreignAuthorId: foreignAuthorId || null,
         foreignBookId: foreignBookId || data.bookId,
+        sendToKindle: kindleFlags.sendToKindle,
+        kindleDeliveryStatus: kindleFlags.kindleDeliveryStatus,
       }
 
       const result = await db.insert(requests).values(newRequest).returning()
@@ -385,9 +429,15 @@ export class RequestService {
     instance?: BookshelfInstance
     notes?: string
     monitoringOption: 'specificBook'
+    sendToKindle?: boolean
   }): Promise<Request> {
     try {
       const targetInstance = parseBookshelfInstance(data.instance)
+      const kindleFlags = await this.resolveInitialKindleRequestFlags(
+        data.userId,
+        targetInstance,
+        data.sendToKindle
+      )
 
       const newRequest: NewRequest = {
         userId: data.userId,
@@ -400,6 +450,8 @@ export class RequestService {
         foreignBookId: data.foreignBookId,
         foreignAuthorId: data.foreignAuthorId,
         monitoringOption: data.monitoringOption,
+        sendToKindle: kindleFlags.sendToKindle,
+        kindleDeliveryStatus: kindleFlags.kindleDeliveryStatus,
       }
 
       const result = await db.insert(requests).values(newRequest).returning()
@@ -663,6 +715,13 @@ export class RequestService {
                 bookshelfId: matchedOnOther.id,
                 qualityProfileId: updatedQualityProfileId,
                 notes: null,
+                ...(otherInstance === 'audiobook'
+                  ? {
+                      sendToKindle: false,
+                      kindleDeliveryStatus: 'none' as const,
+                      kindleError: null,
+                    }
+                  : {}),
               })
               .where(eq(requests.id, req.id))
 
@@ -1177,6 +1236,14 @@ export class RequestService {
         errors,
       })
       logger.trace('Target Polling execution details', { details })
+
+      try {
+        await KindleService.processPendingDeliveries()
+      } catch (kindleErr) {
+        logger.error('Failed to process pending Kindle deliveries after sniper polling', {
+          error: kindleErr instanceof Error ? kindleErr.message : kindleErr,
+        })
+      }
 
       return { checked, updated, errors, details }
     } catch (error) {
