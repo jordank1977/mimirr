@@ -35,6 +35,7 @@ Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Ne
 ## Active Developer Context & Plans (.agents-dev/)
 - [active-context.md](../../.agents-dev/active-context.md) — ⚡ Current session state, active target milestone, key documents
 - [progress.md](../../.agents-dev/progress.md) — ⚡ Session history, active milestone tracking, completed phase logs
+- [plan-kindle-opf-cover-hardening.md](../../.agents-dev/plans/archive/plan-kindle-opf-cover-hardening.md) — 📋 Kindle OPF cover/ASIN/XML hardening (Archived)
 - [plan-send-to-kindle.md](../../.agents-dev/plans/archive/plan-send-to-kindle.md) — 📋 Send to Kindle pipeline (Archived)
 - [plan-dual-readarr-instances.md](../../.agents-dev/plans/archive/plan-dual-readarr-instances.md) — 📋 Dual Readarr instances (Archived)
 - [plan-book-first-addition-flow.md](../../.agents-dev/plans/archive/plan-book-first-addition-flow.md) — 📋 Book-first addition (Archived)

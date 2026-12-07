@@ -81,6 +81,46 @@ export function createXmlBuilder(format = true): XMLBuilder {
   })
 }
 
+const OPF_CONTAINER_LOCAL_NAMES = new Set([
+  'package',
+  'metadata',
+  'manifest',
+  'spine',
+  'guide',
+  'collection',
+  'bindings',
+])
+
+const STRIPPED_IDENTIFIER_SCHEMES = new Set(['mobi-asin', 'asin', 'amazon'])
+
+function pruneOpfStructuralWhitespace(nodes: OrderedXmlNode[]): OrderedXmlNode[] {
+  const result: OrderedXmlNode[] = []
+  for (const node of nodes) {
+    const tagName = getNodeTagName(node)
+    if (tagName === null && typeof node['#text'] === 'string' && /^\s*$/.test(node['#text'])) {
+      continue
+    }
+    if (
+      tagName !== null &&
+      OPF_CONTAINER_LOCAL_NAMES.has(getNodeLocalName(tagName)) &&
+      Array.isArray(node[tagName])
+    ) {
+      result.push({
+        ...node,
+        [tagName]: pruneOpfStructuralWhitespace(node[tagName] as OrderedXmlNode[]),
+      })
+    } else {
+      result.push(node)
+    }
+  }
+  return result
+}
+
+export function serializeOpfTree(opfTree: OrderedXmlNode[]): string {
+  const pruned = pruneOpfStructuralWhitespace(opfTree)
+  return `${XML_HEADER}\n${createXmlBuilder(true).build(pruned).trim()}\n`
+}
+
 export function escapeXmlText(raw: string): string {
   return raw
     .replace(/&/g, '&amp;')
@@ -744,10 +784,6 @@ export async function runEpubPreflight(
   const packageTag = getNodeTagName(packageNode) ?? 'package'
   const packageChildren = getNodeChildren(packageNode, packageTag)
 
-  if (!getAttrValue(packageNode, 'xmlns:dc')) {
-    setAttrValue(packageNode, 'xmlns:dc', 'http://purl.org/dc/elements/1.1/')
-  }
-
   let metadataNode = findFirstElementByLocalName(packageChildren, 'metadata')
   if (!metadataNode) {
     metadataNode = { metadata: [] }
@@ -755,6 +791,13 @@ export async function runEpubPreflight(
   }
   const metadataTag = getNodeTagName(metadataNode) ?? 'metadata'
   const metadataChildren = getNodeChildren(metadataNode, metadataTag)
+
+  const hasDcNs =
+    Boolean(getAttrValue(packageNode, 'xmlns:dc')) ||
+    Boolean(getAttrValue(metadataNode, 'xmlns:dc'))
+  if (!hasDcNs) {
+    setAttrValue(packageNode, 'xmlns:dc', 'http://purl.org/dc/elements/1.1/')
+  }
 
   let manifestNode = findFirstElementByLocalName(packageChildren, 'manifest')
   if (!manifestNode) {
@@ -815,7 +858,9 @@ export async function runEpubPreflight(
     }
   }
 
-  // 3. Cover Guarantee & Dual EPUB 2 + EPUB 3 Declarations
+  // 3. Cover Guarantee & Version-Aware EPUB 2 vs. EPUB 3 Declarations
+  const packageVersion = (getAttrValue(packageNode, 'version') ?? '2.0').trim()
+  const isEpub3 = packageVersion.startsWith('3')
   sharp.cache(false)
   const manifestItems = manifestChildren.filter((n) => {
     const t = getNodeTagName(n)
@@ -910,17 +955,22 @@ export async function runEpubPreflight(
         if (existingCoverItem) {
           setAttrValue(existingCoverItem, 'href', coverHref)
           setAttrValue(existingCoverItem, 'media-type', 'image/jpeg')
-          setAttrValue(existingCoverItem, 'properties', 'cover-image')
+          if (isEpub3) {
+            setAttrValue(existingCoverItem, 'properties', 'cover-image')
+          }
           coverItem = existingCoverItem
         } else {
+          const newCoverAttrs: XmlAttributes = {
+            '@_id': coverItemId,
+            '@_href': coverHref,
+            '@_media-type': 'image/jpeg',
+          }
+          if (isEpub3) {
+            newCoverAttrs['@_properties'] = 'cover-image'
+          }
           const newCoverItem: OrderedXmlNode = {
             item: [],
-            ':@': {
-              '@_id': coverItemId,
-              '@_href': coverHref,
-              '@_media-type': 'image/jpeg',
-              '@_properties': 'cover-image',
-            },
+            ':@': newCoverAttrs,
           }
           manifestChildren.unshift(newCoverItem)
           coverItem = newCoverItem
@@ -935,7 +985,7 @@ export async function runEpubPreflight(
     }
   }
 
-  // Ensure both EPUB 2 <meta name="cover"> and EPUB 3 properties="cover-image" exist
+  // Ensure version-compliant cover declarations (EPUB 2: <meta name="cover">; EPUB 3: properties="cover-image" + <meta name="cover">)
   if (coverItem && coverArchivePath) {
     let coverId = getAttrValue(coverItem, 'id')
     if (!coverId) {
@@ -946,18 +996,35 @@ export async function runEpubPreflight(
     const currentProps = (getAttrValue(coverItem, 'properties') ?? '')
       .split(/\s+/)
       .filter(Boolean)
-    if (!currentProps.includes('cover-image')) {
-      currentProps.push('cover-image')
-      setAttrValue(coverItem, 'properties', currentProps.join(' '))
+    if (isEpub3) {
+      if (!currentProps.includes('cover-image')) {
+        currentProps.push('cover-image')
+        setAttrValue(coverItem, 'properties', currentProps.join(' '))
+        repairs.add('normalized-cover-metadata')
+      }
+    } else if (currentProps.includes('cover-image')) {
+      const remainingProps = currentProps.filter((prop) => prop !== 'cover-image')
+      if (remainingProps.length > 0) {
+        setAttrValue(coverItem, 'properties', remainingProps.join(' '))
+      } else if (coverItem[':@']) {
+        delete coverItem[':@']['@_properties']
+      }
       repairs.add('normalized-cover-metadata')
     }
 
-    if (metaCoverNode) {
-      if (getAttrValue(metaCoverNode, 'content') !== coverId) {
-        setAttrValue(metaCoverNode, 'content', coverId)
-        repairs.add('normalized-cover-metadata')
+    const metaCoverIndices: number[] = []
+    metadataChildren.forEach((n, index) => {
+      const t = getNodeTagName(n)
+      if (
+        t !== null &&
+        getNodeLocalName(t) === 'meta' &&
+        getAttrValue(n, 'name') === 'cover'
+      ) {
+        metaCoverIndices.push(index)
       }
-    } else {
+    })
+
+    if (metaCoverIndices.length === 0) {
       metadataChildren.push({
         meta: [],
         ':@': {
@@ -966,6 +1033,81 @@ export async function runEpubPreflight(
         },
       })
       repairs.add('normalized-cover-metadata')
+    } else {
+      const primaryMetaCover = metadataChildren[metaCoverIndices[0]]
+      if (getAttrValue(primaryMetaCover, 'content') !== coverId) {
+        setAttrValue(primaryMetaCover, 'content', coverId)
+        repairs.add('normalized-cover-metadata')
+      }
+      if (metaCoverIndices.length > 1) {
+        for (let i = metaCoverIndices.length - 1; i >= 1; i -= 1) {
+          metadataChildren.splice(metaCoverIndices[i], 1)
+        }
+        repairs.add('normalized-cover-metadata')
+      }
+    }
+  }
+
+  // 3b. Strip leftover retail/Calibre ASIN identifiers (MOBI-ASIN / ASIN / AMAZON)
+  let strippedAsin = false
+  for (let i = metadataChildren.length - 1; i >= 0; i -= 1) {
+    const node = metadataChildren[i]
+    const tag = getNodeTagName(node)
+    if (!tag || getNodeLocalName(tag) !== 'identifier') continue
+
+    const scheme = (
+      getAttrValue(node, 'opf:scheme') ??
+      getAttrValue(node, 'scheme') ??
+      ''
+    )
+      .trim()
+      .toLowerCase()
+    const textValue = getTextContent(getNodeChildren(node, tag)).trim()
+
+    if (
+      STRIPPED_IDENTIFIER_SCHEMES.has(scheme) ||
+      /^(?:mobi-asin|asin):/i.test(textValue)
+    ) {
+      metadataChildren.splice(i, 1)
+      strippedAsin = true
+    }
+  }
+
+  if (strippedAsin) {
+    repairs.add('stripped-asin-identifiers')
+    const remainingIdNodes = metadataChildren.filter((n) => {
+      const t = getNodeTagName(n)
+      return t !== null && getNodeLocalName(t) === 'identifier'
+    })
+    const uniqueIdAttr = getAttrValue(packageNode, 'unique-identifier')?.trim()
+    const hasMatchingUniqueId = Boolean(
+      uniqueIdAttr &&
+        remainingIdNodes.some((n) => getAttrValue(n, 'id') === uniqueIdAttr)
+    )
+
+    if (remainingIdNodes.length === 0 || !hasMatchingUniqueId) {
+      if (remainingIdNodes.length > 0) {
+        const firstRemaining = remainingIdNodes[0]
+        const existingId = getAttrValue(firstRemaining, 'id')?.trim()
+        if (existingId) {
+          setAttrValue(packageNode, 'unique-identifier', existingId)
+        } else {
+          const targetId = uniqueIdAttr || 'uuid_id'
+          setAttrValue(firstRemaining, 'id', targetId)
+          if (!uniqueIdAttr) {
+            setAttrValue(packageNode, 'unique-identifier', targetId)
+          }
+        }
+      } else {
+        const fallbackId = uniqueIdAttr || 'bookid'
+        if (!uniqueIdAttr) {
+          setAttrValue(packageNode, 'unique-identifier', fallbackId)
+        }
+        metadataChildren.push({
+          'dc:identifier': [{ '#text': `urn:uuid:${crypto.randomUUID()}` }],
+          ':@': { '@_id': fallbackId },
+        })
+      }
     }
   }
 
@@ -1019,7 +1161,7 @@ export async function runEpubPreflight(
   }
 
   // Persist updated OPF with UTF-8 XML declaration
-  const serializedOpf = `${XML_HEADER}\n${createXmlBuilder(true).build(opfTree)}`
+  const serializedOpf = serializeOpfTree(opfTree)
   entries.set(opfPath, Buffer.from(serializedOpf, 'utf8'))
 
   // 5. Amazon E999 & Dark-Mode XHTML / TOC / CSS Sanitizer

@@ -2,7 +2,6 @@ import path from 'path'
 import sharp from 'sharp'
 import {
   buildCompliantEpubBuffer,
-  createXmlBuilder,
   createXmlParser,
   findFirstElementByLocalName,
   getAttrValue,
@@ -11,6 +10,7 @@ import {
   getNodeTagName,
   KindlePipelineError,
   resolveArchiveRelativePath,
+  serializeOpfTree,
   setAttrValue,
   toRelativeHref,
   type OrderedXmlNode,
@@ -23,8 +23,6 @@ const PASS1_PNG_THRESHOLD = 400 * 1024
 const PASS2_INTERIOR_IMAGE_THRESHOLD = 120 * 1024
 const PASS2_COVER_IMAGE_THRESHOLD = 250 * 1024
 const PASS2_FONT_THRESHOLD = 200 * 1024
-
-const XML_HEADER = '<?xml version="1.0" encoding="utf-8"?>'
 
 function chooseNonCollidingJpgPath(
   entries: Map<string, Buffer>,
@@ -147,8 +145,7 @@ function saveOpfTree(
   opfPath: string,
   opfTree: OrderedXmlNode[]
 ): void {
-  const xml = `${XML_HEADER}\n${createXmlBuilder(true).build(opfTree)}`
-  entries.set(opfPath, Buffer.from(xml, 'utf8'))
+  entries.set(opfPath, Buffer.from(serializeOpfTree(opfTree), 'utf8'))
 }
 
 function updateManifestImagePath(
