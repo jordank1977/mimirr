@@ -347,28 +347,63 @@ export default function GeneralSettingsPage() {
           </CardHeader>
           <CardContent className="space-y-6">
             {kindleSystem?.fromEmail && (
-              <div className="rounded-lg border border-primary/30 bg-primary/10 p-4 space-y-2 text-sm">
+              <div className="rounded-lg border border-primary/30 bg-primary/10 p-4 space-y-3 text-sm">
                 <p className="font-medium text-foreground">
-                  Important: Whitelist Mimirr&apos;s Sender Address in Amazon
+                  How to Set Up Send to Kindle
                 </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <code className="px-2 py-1 rounded bg-background border border-border text-xs text-foreground">
-                    {kindleSystem.fromEmail}
-                  </code>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={handleCopyFromEmail}
-                  >
-                    {copiedFromEmail ? 'Copied!' : 'Copy'}
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Amazon &rarr; Manage Your Content and Devices &rarr;
-                  Preferences &rarr; Personal Document Settings &rarr; Approved
-                  Personal Document E-mail List.
-                </p>
+                <ol className="list-decimal list-inside space-y-2 text-xs text-foreground-muted">
+                  <li>
+                    Copy Mimirr&apos;s sender address:
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      <code className="px-2 py-1 rounded bg-background border border-border text-xs text-foreground">
+                        {kindleSystem.fromEmail}
+                      </code>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleCopyFromEmail}
+                      >
+                        {copiedFromEmail ? 'Copied!' : 'Copy'}
+                      </Button>
+                    </div>
+                  </li>
+                  <li>
+                    Open{' '}
+                    <a
+                      href="https://www.amazon.com/hz/mycd/preferences/myx#/home/settings/payment"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary underline hover:opacity-80"
+                    >
+                      Amazon Content &amp; Devices Preferences
+                    </a>{' '}
+                    and scroll all the way to the bottom of the page.
+                  </li>
+                  <li>
+                    Expand <strong className="text-foreground">Personal Document Settings</strong>, then under{' '}
+                    <strong className="text-foreground">Approved Personal Document E-mail List</strong>, click{' '}
+                    <strong className="text-foreground">Add a new approved e-mail address</strong> and paste Mimirr&apos;s sender address.
+                  </li>
+                  <li>
+                    To find your Kindle email address, open{' '}
+                    <a
+                      href="https://www.amazon.com/hz/mycd/digital-console/alldevices"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary underline hover:opacity-80"
+                    >
+                      Amazon Devices
+                    </a>
+                    , click on your <strong className="text-foreground">Kindle</strong>, click the blue link that appears under it, and copy the{' '}
+                    <strong className="text-foreground">Email</strong> listed on that page.
+                  </li>
+                  <li>
+                    Paste that <code className="px-1 py-0.5 rounded bg-background border border-border text-foreground">@kindle.com</code> email below, click{' '}
+                    <strong className="text-foreground">Save Kindle Settings</strong>, and click{' '}
+                    <strong className="text-foreground">Send Test Page to Kindle</strong> to verify delivery.
+                  </li>
+                </ol>
               </div>
             )}
 

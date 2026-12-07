@@ -26,7 +26,7 @@ Updated: 2026-12-07
 
 ## Active Target Milestone
 * **Active Target**: Live E2E Send to Kindle & Book-First dual-instance verification (automated/on-demand Kindle delivery, `:ro` mount, `<17 MiB` compression, dual-instance Book-First requests).
-* **Backlog**: Eliminate `SyncService.reconcileWithReadarr` 15-minute monitored file-less ghost flip-flop; verify/encrypt `bookshelf_api_key` and `bookshelf_audiobooks_api_key` at rest (`aes-256-gcm`) across all settings paths; minor UI dark-mode/disabled-field polish (allow clearing disabled Kindle fields, dark-mode alert/pill contrast).
+* **Backlog**: Eliminate `SyncService.reconcileWithReadarr` 15-minute monitored file-less ghost flip-flop; verify/encrypt `bookshelf_api_key` and `bookshelf_audiobooks_api_key` at rest (`aes-256-gcm`) across all settings paths; minor UI polish (prevent browser password-manager autofill on `/settings/kindle` SMTP fields, allow clearing disabled Kindle fields, dark-mode alert/pill contrast).
 
 **Why:**
 Maintaining a verified milestone baseline allows any agent session to immediately resume work without guessing which features are stable or in-flight.
