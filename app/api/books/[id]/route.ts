@@ -9,8 +9,27 @@ import { logger } from '@/lib/utils/logger'
 import { db, requests, libraryBooks, type BookshelfInstance } from '@/lib/db'
 import { and, eq, or, inArray, desc } from 'drizzle-orm'
 import type { BookInstanceState } from '@/types/bookinfo'
+import type { BookFileResource } from '@/types/bookshelf.types'
 
 export const dynamic = 'force-dynamic'
+
+function extractFormatLabel(file: BookFileResource): string | null {
+  const qualityName = file.quality?.quality?.name?.trim()
+  if (qualityName && qualityName.toLowerCase() !== 'unknown') {
+    return qualityName
+  }
+
+  const filePath = file.path?.trim()
+  if (!filePath) return null
+
+  const baseName = filePath.split(/[\\/]/).pop() || ''
+  const dotIndex = baseName.lastIndexOf('.')
+  if (dotIndex > 0 && dotIndex < baseName.length - 1) {
+    return baseName.slice(dotIndex + 1).toUpperCase()
+  }
+
+  return null
+}
 
 async function getHandler(
   request: NextRequest,
@@ -71,8 +90,11 @@ async function getHandler(
 
       let requestStatus: BookInstanceState['requestStatus'] = matchedRequest?.status
       const requestId = matchedRequest?.id
-      const qualityProfileId = matchedRequest?.qualityProfileId
-      const availableFormat: string | undefined = undefined
+      let qualityProfileId: number | undefined = matchedRequest?.qualityProfileId ?? undefined
+      let availableFormat: string | undefined = undefined
+      let availableFormats: string[] | undefined = undefined
+      let resolvedBookshelfId: number | undefined = matchedRequest?.bookshelfId ?? undefined
+      let instanceCfg: Awaited<ReturnType<typeof getInstanceConfig>> | undefined = undefined
       let mimirrState: BookInstanceState['mimirrState'] = 'Unowned'
 
       // Determine state from existing request
@@ -94,7 +116,7 @@ async function getHandler(
 
       // If not requested or still unowned, check this instance's Bookshelf library
       if (!matchedRequest || mimirrState === 'Unowned') {
-        const instanceCfg = await getInstanceConfig(inst)
+        instanceCfg = await getInstanceConfig(inst)
 
         if (instanceCfg.configured) {
           try {
@@ -108,6 +130,9 @@ async function getHandler(
             )
 
             if (libraryStatus.exists) {
+              if (libraryStatus.bookshelfId && libraryStatus.bookshelfId > 0) {
+                resolvedBookshelfId = libraryStatus.bookshelfId
+              }
               if (libraryStatus.status === 'available' || libraryStatus.status === 'Available') {
                 requestStatus = 'available'
                 mimirrState = 'Available'
@@ -122,6 +147,9 @@ async function getHandler(
               ) {
                 requestStatus = 'processing'
                 mimirrState = 'Processing'
+              }
+              if (mimirrState !== 'Unowned') {
+                qualityProfileId = undefined
               }
               if (
                 libraryStatus.bookshelfId &&
@@ -156,6 +184,9 @@ async function getHandler(
 
             if (localLibraryMatch.length > 0) {
               const item = localLibraryMatch[0]
+              if (item.bookshelfId && item.bookshelfId > 0) {
+                resolvedBookshelfId = item.bookshelfId
+              }
               if (item.status === 'available' || item.status === 'Available') {
                 requestStatus = 'available'
                 mimirrState = 'Available'
@@ -166,6 +197,7 @@ async function getHandler(
                 requestStatus = 'processing'
                 mimirrState = 'Processing'
               }
+              qualityProfileId = undefined
             }
           } catch (localErr) {
             logger.error('Failed to check local libraryBooks', {
@@ -176,6 +208,69 @@ async function getHandler(
         }
       }
 
+      if (mimirrState === 'Available') {
+        if (!instanceCfg) {
+          instanceCfg = await getInstanceConfig(inst)
+        }
+
+        if (!resolvedBookshelfId && idCandidates.length > 0) {
+          try {
+            const localMatch = await db
+              .select({ bookshelfId: libraryBooks.bookshelfId })
+              .from(libraryBooks)
+              .where(
+                and(
+                  eq(libraryBooks.instance, inst),
+                  inArray(libraryBooks.foreignBookId, idCandidates)
+                )
+              )
+              .limit(1)
+
+            if (localMatch[0]?.bookshelfId && localMatch[0].bookshelfId > 0) {
+              resolvedBookshelfId = localMatch[0].bookshelfId
+            }
+          } catch (localErr) {
+            logger.error('Failed to look up local libraryBooks bookshelfId', {
+              instance: inst,
+              bookId: book.id,
+              error: localErr instanceof Error ? localErr.message : localErr,
+            })
+          }
+        }
+
+        const resolvedFormats: string[] = []
+        if (instanceCfg.configured && resolvedBookshelfId && resolvedBookshelfId > 0) {
+          try {
+            const bookFiles = await BookshelfService.getBookFiles(
+              { url: instanceCfg.url, apiKey: instanceCfg.apiKey },
+              resolvedBookshelfId
+            )
+            const seen = new Set<string>()
+            for (const file of bookFiles) {
+              const label = extractFormatLabel(file)
+              if (label && !seen.has(label)) {
+                seen.add(label)
+                resolvedFormats.push(label)
+              }
+            }
+          } catch (error) {
+            logger.error('Failed to fetch book file formats from Bookshelf', {
+              instance: inst,
+              bookId: book.id,
+              bookshelfId: resolvedBookshelfId,
+              error: error instanceof Error ? error.message : error,
+            })
+          }
+        }
+
+        if (resolvedFormats.length === 0) {
+          resolvedFormats.push(inst === 'audiobook' ? 'Audiobook' : 'eBook')
+        }
+
+        availableFormats = resolvedFormats
+        availableFormat = resolvedFormats.join(', ')
+      }
+
       const userKindleRequest = inst === 'ebook' ? userRequest[0] : undefined
 
       return {
@@ -184,6 +279,7 @@ async function getHandler(
         requestId,
         qualityProfileId,
         availableFormat,
+        availableFormats,
         ...(userKindleRequest
           ? {
               kindleDeliveryStatus: userKindleRequest.kindleDeliveryStatus,

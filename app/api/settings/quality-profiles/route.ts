@@ -2,11 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withLogging } from '@/lib/middleware/logging.middleware'
 import { requireAuth, handleAuthError } from '@/lib/middleware/auth.middleware'
 import { BookshelfService } from '@/lib/services/bookshelf.service'
-import {
-  getConfiguredInstances,
-  isInstanceSynced,
-} from '@/lib/services/bookshelf/instance-config'
-import type { BookshelfInstance } from '@/lib/db'
+import { getConfiguredInstances } from '@/lib/services/bookshelf/instance-config'
 import { logger } from '@/lib/utils/logger'
 
 export const dynamic = 'force-dynamic'
@@ -21,21 +17,9 @@ async function getHandler(request: NextRequest) {
     await requireAuth(request)
 
     const configured = await getConfiguredInstances()
-    const activeInstances: BookshelfInstance[] = []
-    for (const cfg of configured) {
-      if (await isInstanceSynced(cfg.instance)) {
-        activeInstances.push(cfg.instance)
-      }
-    }
+    const instancesToFetch = configured.map((c) => c.instance)
 
-    // Fallback: if configured instances exist but none have completed sync yet,
-    // still return configured instances' profiles so UI can display them while locked
-    const instancesToFetch =
-      activeInstances.length > 0
-        ? activeInstances
-        : configured.map((c) => c.instance)
-
-    // Fetch enabled quality profiles in order from database
+    // Fetch enabled quality profiles in order from database for all configured instances
     const profiles = await BookshelfService.getEnabledQualityProfiles(instancesToFetch)
 
     return NextResponse.json({ profiles })

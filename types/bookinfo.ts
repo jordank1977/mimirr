@@ -75,10 +75,11 @@ export type BookshelfInstance = 'ebook' | 'audiobook'
 
 export interface BookInstanceState {
   mimirrState: 'Unowned' | 'Requested' | 'Processing' | 'Available' | 'Unreleased'
-  requestStatus?: 'pending' | 'approved' | 'declined' | 'available' | 'processing' | 'unreleased' | string
+  requestStatus?: 'pending' | 'approved' | 'declined' | 'available' | 'processing' | 'unreleased' | 'error' | string
   requestId?: number
   qualityProfileId?: number
   availableFormat?: string
+  availableFormats?: string[]
   kindleDeliveryStatus?: 'none' | 'pending' | 'processing' | 'sent' | 'failed'
   kindleSentAt?: string | null
   kindleError?: string | null
