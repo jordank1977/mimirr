@@ -76,26 +76,14 @@ export default function GeneralSettingsPage() {
     }
 
     try {
-      const trimmedKindleEmail = kindleEmail.trim()
-      const isKindleEmailValid =
-        trimmedKindleEmail === '' || KINDLE_EMAIL_REGEX.test(trimmedKindleEmail)
-
       const updateData: {
         username: string
         email: string
         currentPassword?: string
         newPassword?: string
-        kindleEmail?: string
-        autoSendToKindle?: boolean
       } = {
         username,
         email,
-        ...(isKindleEmailValid
-          ? {
-              kindleEmail: trimmedKindleEmail,
-              autoSendToKindle: trimmedKindleEmail ? autoSendToKindle : false,
-            }
-          : {}),
       }
 
       // Only include password fields if changing password
@@ -150,8 +138,6 @@ export default function GeneralSettingsPage() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          username,
-          email,
           kindleEmail: trimmed,
           autoSendToKindle: trimmed ? autoSendToKindle : false,
         }),
@@ -381,12 +367,11 @@ export default function GeneralSettingsPage() {
                     and scroll all the way to the bottom of the page.
                   </li>
                   <li>
-                    Expand <strong className="text-foreground">Personal Document Settings</strong>, then under{' '}
-                    <strong className="text-foreground">Approved Personal Document E-mail List</strong>, click{' '}
-                    <strong className="text-foreground">Add a new approved e-mail address</strong> and paste Mimirr&apos;s sender address.
+                    Under <strong className="text-foreground">Approved Personal Document E-Mail List</strong> click the{' '}
+                    <strong className="text-foreground">Add a new e-mail address</strong> and paste in the Mimirr sender address from above.
                   </li>
                   <li>
-                    To find your Kindle email address, open{' '}
+                    Open{' '}
                     <a
                       href="https://www.amazon.com/hz/mycd/digital-console/alldevices"
                       target="_blank"
@@ -396,7 +381,8 @@ export default function GeneralSettingsPage() {
                       Amazon Devices
                     </a>
                     , click on your <strong className="text-foreground">Kindle</strong>, click the blue link that appears under it, and copy the{' '}
-                    <strong className="text-foreground">Email</strong> listed on that page.
+                    <strong className="text-foreground">Email</strong> listed on that page (should end in{' '}
+                    <code className="px-1 py-0.5 rounded bg-background border border-border text-foreground">@kindle.com</code>).
                   </li>
                   <li>
                     Paste that <code className="px-1 py-0.5 rounded bg-background border border-border text-foreground">@kindle.com</code> email below, click{' '}

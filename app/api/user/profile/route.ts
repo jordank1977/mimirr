@@ -11,8 +11,8 @@ import { z } from 'zod'
 export const dynamic = 'force-dynamic'
 
 const updateProfileSchema = z.object({
-  username: z.string().min(3).max(50),
-  email: z.string().email(),
+  username: z.string().min(3).max(50).optional(),
+  email: z.string().email().optional(),
   currentPassword: z.string().optional(),
   newPassword: z.string().min(6).max(100).optional(),
   kindleEmail: z.union([kindleEmailSchema, z.literal(''), z.null()]).optional(),
@@ -48,27 +48,41 @@ async function patchHandler(request: NextRequest) {
     } = validationResult.data
 
     // Check if username or email is already taken by another user
-    const conflictingUsers = await db
-      .select()
-      .from(users)
-      .where(or(eq(users.username, username), eq(users.email, email)))
-
-    // Filter out current user from conflicts
-    const conflicts = conflictingUsers.filter(u => u.id !== userId)
-
-    if (conflicts.length > 0) {
-      const conflict = conflicts[0]
-      if (conflict.username === username) {
-        return NextResponse.json(
-          { error: 'Username is already taken' },
-          { status: 409 }
-        )
+    if (username !== undefined || email !== undefined) {
+      const conflictConditions = []
+      if (username !== undefined) {
+        conflictConditions.push(eq(users.username, username))
       }
-      if (conflict.email === email) {
-        return NextResponse.json(
-          { error: 'Email is already taken' },
-          { status: 409 }
+      if (email !== undefined) {
+        conflictConditions.push(eq(users.email, email))
+      }
+
+      const conflictingUsers = await db
+        .select()
+        .from(users)
+        .where(
+          conflictConditions.length === 1
+            ? conflictConditions[0]
+            : or(...conflictConditions)
         )
+
+      // Filter out current user from conflicts
+      const conflicts = conflictingUsers.filter(u => u.id !== userId)
+
+      if (conflicts.length > 0) {
+        const conflict = conflicts[0]
+        if (username !== undefined && conflict.username === username) {
+          return NextResponse.json(
+            { error: 'Username is already taken' },
+            { status: 409 }
+          )
+        }
+        if (email !== undefined && conflict.email === email) {
+          return NextResponse.json(
+            { error: 'Email is already taken' },
+            { status: 409 }
+          )
+        }
       }
     }
 
@@ -106,6 +120,8 @@ async function patchHandler(request: NextRequest) {
       passwordHash = await hashPassword(newPassword)
     }
 
+    const nextUsername = username ?? currentUser.username
+    const nextEmail = email ?? currentUser.email
     const nextKindleEmail =
       kindleEmail !== undefined
         ? kindleEmail === '' || kindleEmail === null
@@ -123,8 +139,8 @@ async function patchHandler(request: NextRequest) {
     await db
       .update(users)
       .set({
-        username,
-        email,
+        username: nextUsername,
+        email: nextEmail,
         passwordHash,
         kindleEmail: nextKindleEmail,
         autoSendToKindle: nextAutoSendToKindle,
@@ -132,7 +148,7 @@ async function patchHandler(request: NextRequest) {
       })
       .where(eq(users.id, userId))
 
-    logger.info('User profile updated', { userId, username })
+    logger.info('User profile updated', { userId, username: nextUsername })
 
     return NextResponse.json({
       message: 'Profile updated successfully',
