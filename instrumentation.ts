@@ -55,6 +55,20 @@ export async function register() {
       })
     }
 
+    // Ensure SQLite schema supports per-user auto-approve column
+    try {
+      const { libsqlClient } = await import('./lib/db')
+      const { applyAutoApproveMigration } = await import('./lib/db/schema-migrations')
+      await applyAutoApproveMigration(libsqlClient, logger)
+    } catch (autoApproveMigrationError) {
+      logger.warn('Failed to run startup auto-approve schema check', {
+        error:
+          autoApproveMigrationError instanceof Error
+            ? autoApproveMigrationError.message
+            : String(autoApproveMigrationError),
+      })
+    }
+
     // Hydrate persisted log_level setting from SQLite on server startup
     try {
       const { db, settings } = await import('./lib/db')

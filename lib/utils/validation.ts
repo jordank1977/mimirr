@@ -131,6 +131,7 @@ export const createUserSchema = z.object({
     .max(100, 'Password must be less than 100 characters'),
   displayName: z.string().max(100).optional(),
   role: z.enum(['admin', 'user']).default('user'),
+  autoApprove: z.boolean().optional(),
 })
 
 export const updateUserSchema = z.object({
@@ -138,6 +139,7 @@ export const updateUserSchema = z.object({
   email: z.string().email().optional(),
   password: z.string().min(6).max(100).optional(),
   role: z.enum(['admin', 'user']).optional(),
+  autoApprove: z.boolean().optional(),
 })
 
 // Type exports

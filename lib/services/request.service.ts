@@ -3,11 +3,21 @@ import { eq, and, desc, sql, or, inArray } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
 import { BookService } from './book.service'
 import { BookshelfService } from './bookshelf.service'
-import { getInstanceConfig, parseBookshelfInstance } from './bookshelf/instance-config'
+import { getInstanceConfig, INSTANCE_SETTINGS_MAP, parseBookshelfInstance } from './bookshelf/instance-config'
 import { NotificationService } from './notification.service'
 import { formatCoverImageUrl } from '@/lib/utils/format-cover-image'
 import { KINDLE_EMAIL_REGEX } from '@/lib/utils/validation'
 import { KindleService } from './kindle.service'
+
+export class RequestApprovalError extends Error {
+  readonly statusCode: number
+
+  constructor(statusCode: number, message: string) {
+    super(message)
+    this.name = 'RequestApprovalError'
+    this.statusCode = statusCode
+  }
+}
 
 export interface RequestWithBook extends Request {
   bookTitle: string
@@ -83,7 +93,7 @@ export class RequestService {
     try {
       const targetInstance = parseBookshelfInstance(data.instance)
 
-      // Check if user already has a pending request for this book and instance
+      // Check if user already has an active request for this book and instance
       const existing = await db
         .select()
         .from(requests)
@@ -92,13 +102,22 @@ export class RequestService {
             eq(requests.userId, data.userId),
             eq(requests.bookId, data.bookId),
             eq(requests.instance, targetInstance),
-            eq(requests.status, 'pending')
+            inArray(requests.status, [
+              'pending',
+              'approved',
+              'processing',
+              'unreleased',
+              'available',
+              'Processing',
+              'Unreleased',
+              'Available',
+            ])
           )
         )
         .limit(1)
 
       if (existing.length > 0) {
-        throw new Error('You already have a pending request for this book')
+        throw new Error('You already have an active request for this book')
       }
 
       // Fetch book details to cache them and resolve foreign IDs if omitted
@@ -433,6 +452,33 @@ export class RequestService {
   }): Promise<Request> {
     try {
       const targetInstance = parseBookshelfInstance(data.instance)
+
+      const existing = await db
+        .select()
+        .from(requests)
+        .where(
+          and(
+            eq(requests.userId, data.userId),
+            eq(requests.bookId, data.foreignBookId),
+            eq(requests.instance, targetInstance),
+            inArray(requests.status, [
+              'pending',
+              'approved',
+              'processing',
+              'unreleased',
+              'available',
+              'Processing',
+              'Unreleased',
+              'Available',
+            ])
+          )
+        )
+        .limit(1)
+
+      if (existing.length > 0) {
+        throw new Error('You already have an active request for this book')
+      }
+
       const kindleFlags = await this.resolveInitialKindleRequestFlags(
         data.userId,
         targetInstance,
@@ -470,6 +516,245 @@ export class RequestService {
       logger.error('Failed to create Only This Book request', { error: error instanceof Error ? error.message : error, data })
       throw error
     }
+  }
+
+  /**
+   * Approve a request (manual admin approval or automatic user-level approval)
+   * and enqueue background Bookshelf addition via sequential FIFO queue.
+   */
+  static async approveRequest(
+    requestId: number,
+    processedByUserId: number,
+    options?: { autoApproved?: boolean }
+  ): Promise<Request> {
+    const autoApproved = Boolean(options?.autoApproved)
+
+    const existingRequest = await this.getRequestById(requestId)
+    if (!existingRequest) {
+      throw new RequestApprovalError(404, 'Request not found')
+    }
+
+    // Hard Stop Safety Guard: Prevent system-imported ghost imports from being manually approved
+    const systemUser = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.username, 'system_sync'))
+      .limit(1)
+
+    if (systemUser.length > 0 && existingRequest.userId === systemUser[0].id) {
+      logger.warn('Attempted to manually approve a system-imported record', { requestId })
+      throw new RequestApprovalError(
+        400,
+        'System-imported records cannot be manually re-approved for push to Readarr.'
+      )
+    }
+
+    if (
+      [
+        'processing',
+        'approved',
+        'unreleased',
+        'available',
+        'Processing',
+        'Unreleased',
+        'Available',
+      ].includes(existingRequest.status)
+    ) {
+      logger.info('Skipping duplicate approval for already active or completed request', {
+        requestId,
+        status: existingRequest.status,
+      })
+      return existingRequest
+    }
+
+    if (existingRequest.status === 'declined') {
+      throw new RequestApprovalError(400, 'Declined requests cannot be approved')
+    }
+
+    const book = await BookService.getBookById(existingRequest.bookId)
+    if (!book) {
+      throw new RequestApprovalError(404, 'Book not found')
+    }
+
+    const targetInstance = parseBookshelfInstance(existingRequest.instance)
+    const instanceMeta = INSTANCE_SETTINGS_MAP[targetInstance]
+    const instanceCfg = await getInstanceConfig(targetInstance)
+    const bookshelfUrl = instanceCfg.url
+    const bookshelfApiKey = instanceCfg.apiKey
+
+    if (!instanceCfg.configured) {
+      logger.warn(`${instanceMeta.label} not configured, approving request without sending to Bookshelf`, {
+        requestId,
+        instance: targetInstance,
+        autoApproved,
+      })
+      return this.updateRequest(requestId, {
+        status: 'approved',
+        processedBy: processedByUserId,
+      })
+    }
+
+    const isUnreleased = Boolean(
+      book.publishedDate && new Date(book.publishedDate) > new Date()
+    )
+    const initialStatus = isUnreleased ? 'approved' : 'processing'
+
+    const updatedRequest = await this.updateRequest(requestId, {
+      status: initialStatus,
+      processedBy: processedByUserId,
+      notes: '',
+    })
+
+    const processBookshelfAddition = async () => {
+      try {
+        logger.info('Adding book to Bookshelf (background)', {
+          requestId,
+          bookId: book.id,
+          title: book.title,
+          autoApproved,
+        })
+
+        const rootFolders = await BookshelfService.getRootFolders({
+          url: bookshelfUrl,
+          apiKey: bookshelfApiKey,
+        })
+        const rootFolderPath = rootFolders.length > 0 ? rootFolders[0].path : ''
+        if (!rootFolderPath) {
+          throw new Error('No root folder configured in Bookshelf')
+        }
+
+        const result = await BookshelfService.addBook(
+          {
+            url: bookshelfUrl,
+            apiKey: bookshelfApiKey,
+          },
+          {
+            title: book.title,
+            author: book.author || 'Unknown Author',
+            foreignBookId: existingRequest.foreignBookId || book.id,
+            foreignAuthorId: existingRequest.foreignAuthorId || book.foreignAuthorId || undefined,
+            qualityProfileId: existingRequest.qualityProfileId,
+            rootFolderPath,
+          }
+        )
+
+        if (!result.success) {
+          throw new Error(result.error || 'Failed to add book to Bookshelf')
+        }
+
+        await this.updateRequest(requestId, {
+          bookshelfId: result.bookshelfId,
+          foreignBookId: result.foreignBookId,
+          notes: '',
+        })
+
+        logger.info('Background Bookshelf addition successful', {
+          requestId,
+          bookshelfId: result.bookshelfId,
+          autoApproved,
+        })
+
+        const requestingUser = await db
+          .select()
+          .from(users)
+          .where(eq(users.id, existingRequest.userId))
+          .limit(1)
+
+        const username = requestingUser[0]?.username || 'Unknown User'
+
+        let qualityProfileName = 'Unknown'
+        try {
+          const profiles = await BookshelfService.getQualityProfiles({
+            url: bookshelfUrl,
+            apiKey: bookshelfApiKey,
+          })
+          const profile = profiles.find(
+            (p) => p.id === existingRequest.qualityProfileId
+          )
+          if (profile) qualityProfileName = profile.name
+        } catch (error) {
+          logger.error('Failed to fetch quality profile', {
+            error: error instanceof Error ? error.message : error,
+          })
+        }
+
+        await NotificationService.sendNotification(
+          existingRequest.userId,
+          'request_approved',
+          autoApproved ? 'Book Request Auto-Approved' : 'Book Request Approved',
+          book.title,
+          book.author || 'Unknown Author',
+          book.description || 'No description available',
+          book.coverImage,
+          username,
+          autoApproved ? 'Auto-Approved' : 'Approved',
+          qualityProfileName,
+          '/requests'
+        )
+
+        if (targetInstance === 'ebook') {
+          KindleService.processPendingDeliveries().catch((err) => {
+            logger.error('Failed to process pending Kindle deliveries after approval', {
+              requestId,
+              error: err instanceof Error ? err.message : String(err),
+            })
+          })
+        }
+      } catch (error) {
+        logger.error('Background Bookshelf addition failed', {
+          requestId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+
+        await this.updateRequest(requestId, {
+          status: 'error',
+          notes: `Failed to add to Bookshelf: ${error instanceof Error ? error.message : String(error)}`,
+        })
+
+        const adminIds = await NotificationService.getAdminUserIds()
+
+        const requestingUser = await db
+          .select()
+          .from(users)
+          .where(eq(users.id, existingRequest.userId))
+          .limit(1)
+
+        const username = requestingUser[0]?.username || 'Unknown User'
+
+        await NotificationService.sendNotification(
+          adminIds,
+          'bookshelf_error',
+          'Bookshelf Connection Error',
+          book.title,
+          book.author || 'Unknown Author',
+          `Failed to add to Bookshelf: ${error instanceof Error ? error.message : String(error)}`,
+          book.coverImage,
+          username,
+          'Error',
+          'Unknown',
+          '/requests/all'
+        )
+      }
+    }
+
+    const globalForQueue = globalThis as unknown as {
+      __mimirrApprovalQueue?: Promise<void>
+    }
+
+    const previousTask = globalForQueue.__mimirrApprovalQueue ?? Promise.resolve()
+    globalForQueue.__mimirrApprovalQueue = previousTask
+      .catch(() => {})
+      .then(async () => {
+        try {
+          await processBookshelfAddition()
+        } catch (err) {
+          logger.error('Unhandled background addition error', {
+            error: err instanceof Error ? err.message : err,
+          })
+        }
+      })
+
+    return updatedRequest
   }
 
   /**

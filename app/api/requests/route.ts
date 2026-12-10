@@ -73,6 +73,19 @@ async function postHandler(request: NextRequest) {
       )
     }
 
+    // Look up requesting user's auto-approve flag & username once
+    const requestingUserRows = await db
+      .select({
+        username: users.username,
+        autoApprove: users.autoApprove,
+      })
+      .from(users)
+      .where(eq(users.id, user.userId))
+      .limit(1)
+
+    const requestingUsername = requestingUserRows[0]?.username || 'Unknown User'
+    const shouldAutoApprove = requestingUserRows[0]?.autoApprove === true
+
     // Check if this is an Only This Book request
     if (body.monitoringOption === 'specificBook') {
       // Validate Only This Book request schema
@@ -94,7 +107,57 @@ async function postHandler(request: NextRequest) {
         monitoringOption: 'specificBook'
       })
 
-      return NextResponse.json({ request: newRequest }, { status: 201 })
+      RecommendationService.updateUserPreferences(user.userId).catch((error) => {
+        logger.error('Failed to update user preferences', { error: error instanceof Error ? error.message : error, userId: user.userId })
+      })
+
+      if (shouldAutoApprove) {
+        try {
+          const approvedRequest = await RequestService.approveRequest(
+            newRequest.id,
+            user.userId,
+            { autoApproved: true }
+          )
+          return NextResponse.json(
+            { request: approvedRequest, autoApproved: true },
+            { status: 201 }
+          )
+        } catch (autoApproveError) {
+          logger.warn('Auto-approval failed synchronously; falling back to pending request', {
+            requestId: newRequest.id,
+            userId: user.userId,
+            error: autoApproveError instanceof Error ? autoApproveError.message : String(autoApproveError),
+          })
+
+          NotificationService.getAdminUserIds()
+            .then((adminIds) =>
+              NotificationService.sendNotification(
+                adminIds,
+                'request_submitted',
+                'New Book Request',
+                validatedData.title,
+                validatedData.authorName || 'Unknown Author',
+                'No description available',
+                undefined,
+                requestingUsername,
+                'Pending',
+                'Unknown',
+                '/requests/all'
+              )
+            )
+            .catch((err) => {
+              logger.error('Failed to send fallback admin notification for specificBook request', {
+                requestId: newRequest.id,
+                error: err instanceof Error ? err.message : String(err),
+              })
+            })
+        }
+      }
+
+      return NextResponse.json(
+        { request: newRequest, autoApproved: false },
+        { status: 201 }
+      )
     } else {
       // Handle regular request
       const validatedData = createRequestSchema.parse(body)
@@ -117,21 +180,32 @@ async function postHandler(request: NextRequest) {
         logger.error('Failed to update user preferences', { error: error instanceof Error ? error.message : error, userId: user.userId })
       })
 
+      if (shouldAutoApprove) {
+        try {
+          const approvedRequest = await RequestService.approveRequest(
+            newRequest.id,
+            user.userId,
+            { autoApproved: true }
+          )
+          return NextResponse.json(
+            { request: approvedRequest, autoApproved: true },
+            { status: 201 }
+          )
+        } catch (autoApproveError) {
+          logger.warn('Auto-approval failed synchronously; falling back to pending request', {
+            requestId: newRequest.id,
+            userId: user.userId,
+            error: autoApproveError instanceof Error ? autoApproveError.message : String(autoApproveError),
+          })
+        }
+      }
+
       // Process notifications in the background
       const processNotifications = async () => {
         try {
           // Get book details for notification
           const book = await BookService.getBookById(validatedData.bookId)
           if (!book) return
-
-          // Get requesting user's details for notification
-          const requestingUser = await db
-            .select()
-            .from(users)
-            .where(eq(users.id, user.userId))
-            .limit(1)
-
-          const username = requestingUser[0]?.username || 'Unknown User'
 
           // Get quality profile name from target Bookshelf instance
           let qualityProfileName = 'Unknown'
@@ -153,7 +227,7 @@ async function postHandler(request: NextRequest) {
 
           logger.info('Sending notification to admins', {
             adminIds,
-            username,
+            username: requestingUsername,
             bookTitle: book.title,
           })
 
@@ -165,7 +239,7 @@ async function postHandler(request: NextRequest) {
             book.author || 'Unknown Author',
             book.description || 'No description available',
             book.coverImage,
-            username,
+            requestingUsername,
             'Pending',
             qualityProfileName,
             '/requests/all'
@@ -180,7 +254,10 @@ async function postHandler(request: NextRequest) {
         logger.error('Unhandled notification background error', { error: err instanceof Error ? err.message : err })
       )
 
-      return NextResponse.json({ request: newRequest }, { status: 201 })
+      return NextResponse.json(
+        { request: newRequest, autoApproved: false },
+        { status: 201 }
+      )
     }
   } catch (error) {
     if (error instanceof Error && error.message.includes('Authentication')) {

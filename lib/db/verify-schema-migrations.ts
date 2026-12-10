@@ -246,11 +246,65 @@ async function verifyDualInstanceToKindleAndIdempotency(): Promise<void> {
   }
 }
 
+async function verifyAutoApproveUpgradeAndIdempotency(): Promise<void> {
+  const client = createClient({ url: ':memory:' })
+  try {
+    // Bootstrap full schema then recreate `users` without `auto_approve` to simulate pre-feature production DB
+    await runAllStartupMigrations(client, silentLogger)
+    await client.execute(`DROP TABLE users`)
+    await client.execute(`CREATE TABLE users (
+      id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+      username text NOT NULL,
+      email text NOT NULL,
+      password_hash text NOT NULL,
+      display_name text,
+      avatar text,
+      role text DEFAULT 'user' NOT NULL,
+      created_at integer DEFAULT (unixepoch()) NOT NULL,
+      updated_at integer DEFAULT (unixepoch()) NOT NULL,
+      last_login_at integer,
+      kindle_email text,
+      auto_send_to_kindle integer DEFAULT false NOT NULL
+    )`)
+    await client.execute(`CREATE UNIQUE INDEX users_username_unique ON users (username)`)
+    await client.execute(`CREATE UNIQUE INDEX users_email_unique ON users (email)`)
+
+    await client.execute(
+      `INSERT INTO users (id, username, email, password_hash, role) VALUES (1, 'admin', 'admin@example.com', 'hash', 'admin'), (2, 'reader', 'reader@example.com', 'hash', 'user')`
+    )
+
+    await runAllStartupMigrations(client, silentLogger)
+
+    const initialRows = await client.execute(
+      `SELECT id, auto_approve FROM users ORDER BY id`
+    )
+    assert.strictEqual(initialRows.rows.length, 2, 'Existing users must be preserved')
+    assert.strictEqual(Number(initialRows.rows[0].auto_approve), 0, 'Admin must default to auto_approve = 0')
+    assert.strictEqual(Number(initialRows.rows[1].auto_approve), 0, 'User must default to auto_approve = 0')
+
+    // Enable auto_approve for user 2 and confirm subsequent startup migrations preserve it
+    await client.execute(`UPDATE users SET auto_approve = 1 WHERE id = 2`)
+    await runAllStartupMigrations(client, silentLogger)
+
+    const afterToggleRows = await client.execute(
+      `SELECT id, auto_approve FROM users ORDER BY id`
+    )
+    assert.strictEqual(Number(afterToggleRows.rows[0].auto_approve), 0, 'Untoggled admin must remain 0')
+    assert.strictEqual(Number(afterToggleRows.rows[1].auto_approve), 1, 'Toggled user must remain 1')
+
+    await assertZeroDrizzleDiff(client, 'Check 4 (Auto-Approve upgrade & idempotency)')
+    process.stdout.write('[Schema Sensor] PASS Check 4: Auto-Approve upgrade & idempotency\n')
+  } finally {
+    client.close()
+  }
+}
+
 async function main(): Promise<void> {
   verifyStaticEntrypointAndIsolation()
   await verifyFreshDatabaseParity()
   await verifyLegacyBaseUpgrade()
   await verifyDualInstanceToKindleAndIdempotency()
+  await verifyAutoApproveUpgradeAndIdempotency()
   process.stdout.write('[Schema Sensor] ALL CHECKS PASSED\n')
 }
 

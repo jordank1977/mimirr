@@ -18,6 +18,7 @@ Automated container startups must never run interactive/heuristic `drizzle-kit p
 - `scripts/docker-entrypoint.sh` executes `./node_modules/.bin/tsx lib/db/migrate-startup.ts` instead of `drizzle-kit push --force`.
 - Keep all startup DDL in `lib/db/schema-migrations.ts` (zero `@/*` path aliases, since `Dockerfile` `runner` only copies `/app/lib/db`, `/app/scripts/docker-entrypoint.sh`, and `/app/node_modules`).
 - When modifying `lib/db/schema.ts`, update both `BASE_SCHEMA_STATEMENTS` and an idempotent upgrade function in `lib/db/schema-migrations.ts` using Drizzle's exact SQL literal syntax (`false`/`true`, `integer PRIMARY KEY AUTOINCREMENT NOT NULL`), then run `node --import tsx lib/db/verify-schema-migrations.ts` (sandboxed) to prove zero Drizzle drift and zero data loss.
+- Also invoke any new idempotent upgrade function from `instrumentation.ts` (`register()`) so local `npm run dev` databases upgrade automatically alongside Docker container startup (`lib/db/migrate-startup.ts`).
 - Preserve Bookshelf/Readarr (`rreading-glasses`) as the authoritative source of truth for library book state, IDs, quality profiles, and metadata; Mimirr's SQLite stores only Mimirr-owned user/request attribution and settings.
 
 Related: [[reference-bookshelf-api]], [[reference-kindle-delivery]], [[system-rules]].

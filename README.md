@@ -29,6 +29,9 @@ The Docker container automatically initializes and upgrades its SQLite database 
 ### 4. Automated & On-Demand Send to Kindle
 Users can configure their personal `@kindle.com` or `@free.kindle.com` address to receive eBooks automatically upon request fulfillment or on demand from any available book page or request card. Mimirr reads your Bookshelf eBook library from a strictly read-only (`:ro`) mount and runs a non-destructive pre-flight pipeline that converts `.azw3`, `.mobi`, and `.kepub` files to `.epub`, repairs Amazon `E999` XML/UTF-8/cover defects, and downscales oversized images under Gmail's attachment ceiling.
 
+### 5. Per-User Request Auto-Approval
+Administrators can toggle automatic book request approval per user (including admin accounts) from **Settings → Users**. All accounts default to manual approval until enabled, and auto-approved requests immediately enter the sequential Bookshelf approval queue upon submission.
+
 ---
 
 ## 🚀 Quick Start (Docker)

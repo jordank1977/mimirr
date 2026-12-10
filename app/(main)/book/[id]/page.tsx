@@ -462,7 +462,7 @@ export default function BookPage({
     setRequesting(true)
     setRequestFeedback(null)
 
-    const succeeded: QualityProfile[] = []
+    const succeeded: Array<{ profile: QualityProfile; autoApproved: boolean }> = []
     const failed: Array<{ profile: QualityProfile; error: string }> = []
 
     try {
@@ -492,7 +492,12 @@ export default function BookPage({
               error: data.error || 'Failed to create request',
             })
           } else {
-            succeeded.push(profile)
+            const isAutoApproved = Boolean(
+              data.autoApproved ||
+                data.request?.status === 'approved' ||
+                data.request?.status === 'processing'
+            )
+            succeeded.push({ profile, autoApproved: isAutoApproved })
           }
         } catch (err) {
           failed.push({
@@ -503,7 +508,7 @@ export default function BookPage({
       }
 
       if (succeeded.length > 0) {
-        const succeededKeys = new Set(succeeded.map(getProfileKey))
+        const succeededKeys = new Set(succeeded.map((s) => getProfileKey(s.profile)))
         setSelectedProfileKeys((prev) => prev.filter((k) => !succeededKeys.has(k)))
 
         try {
@@ -521,7 +526,29 @@ export default function BookPage({
       }
 
       if (succeeded.length > 0 && failed.length === 0) {
-        const names = succeeded.map((p) => p.name).join(', ')
+        const names = succeeded.map((s) => s.profile.name).join(', ')
+        const allAutoApproved = succeeded.every((s) => s.autoApproved)
+
+        let successMessage: string
+        if (allAutoApproved) {
+          if (isUpcomingRelease) {
+            successMessage =
+              succeeded.length > 1
+                ? `Your ${succeeded.length} requests (${names}) were automatically approved and will be monitored upon release. You can view all your requests on the My Requests page.`
+                : `Your request for ${names} was automatically approved and will be monitored upon release. You can view all your requests on the My Requests page.`
+          } else {
+            successMessage =
+              succeeded.length > 1
+                ? `Your ${succeeded.length} requests (${names}) were automatically approved and sent to Bookshelf! You can track their progress on the My Requests page.`
+                : `Your request for ${names} was automatically approved and sent to Bookshelf! You can track its progress on the My Requests page.`
+          }
+        } else {
+          successMessage =
+            succeeded.length > 1
+              ? `Your ${succeeded.length} requests (${names}) have been submitted and are pending admin approval. You can view all your requests on the My Requests page.`
+              : `Your request for ${names} has been submitted and is pending admin approval. You can view all your requests on the My Requests page.`
+        }
+
         setRequestFeedback({
           type: 'success',
           title: isUpcomingRelease
@@ -529,13 +556,10 @@ export default function BookPage({
             : succeeded.length > 1
               ? 'Requests Created Successfully!'
               : 'Request Created Successfully!',
-          message:
-            succeeded.length > 1
-              ? `Your ${succeeded.length} requests (${names}) have been submitted and are pending admin approval. You can view all your requests on the My Requests page.`
-              : `Your request for ${names} has been submitted and is pending admin approval. You can view all your requests on the My Requests page.`,
+          message: successMessage,
         })
       } else if (succeeded.length > 0 && failed.length > 0) {
-        const succeededNames = succeeded.map((p) => p.name).join(', ')
+        const succeededNames = succeeded.map((s) => s.profile.name).join(', ')
         const failedDetails = failed
           .map((f) => `${f.profile.name} (${f.error})`)
           .join('; ')

@@ -32,6 +32,9 @@ export const users = sqliteTable('users', {
   autoSendToKindle: integer('auto_send_to_kindle', { mode: 'boolean' })
     .notNull()
     .default(false),
+  autoApprove: integer('auto_approve', { mode: 'boolean' })
+    .notNull()
+    .default(false),
 })
 
 // Requests table

@@ -41,7 +41,8 @@ const BASE_SCHEMA_STATEMENTS: readonly string[] = [
     \`updated_at\` integer DEFAULT (unixepoch()) NOT NULL,
     \`last_login_at\` integer,
     \`kindle_email\` text,
-    \`auto_send_to_kindle\` integer DEFAULT false NOT NULL
+    \`auto_send_to_kindle\` integer DEFAULT false NOT NULL,
+    \`auto_approve\` integer DEFAULT false NOT NULL
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS \`users_username_unique\` ON \`users\` (\`username\`)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS \`users_email_unique\` ON \`users\` (\`email\`)`,
@@ -490,6 +491,25 @@ export async function applyKindleMigration(
 }
 
 /**
+ * Idempotent migration adding per-user `auto_approve` preference (defaults to false for all users).
+ */
+export async function applyAutoApproveMigration(
+  client: Client,
+  log: MigrationLogger = defaultLogger
+): Promise<void> {
+  const usersInfo = await client.execute(`PRAGMA table_info('users')`)
+  if (usersInfo.rows.length === 0) return
+
+  const userCols = new Set(usersInfo.rows.map((row: Row) => String(row.name)))
+  if (!userCols.has('auto_approve')) {
+    await client.execute(
+      `ALTER TABLE users ADD COLUMN auto_approve integer DEFAULT false NOT NULL`
+    )
+    log.info('[DB Migration] Added auto_approve column to users table')
+  }
+}
+
+/**
  * Runs all startup schema bootstrap and idempotent upgrade migrations in order.
  * Errors propagate so CLI startup fails closed rather than booting with a broken schema.
  */
@@ -500,4 +520,5 @@ export async function runAllStartupMigrations(
   await bootstrapBaseSchema(client, log)
   await applyDualInstanceMigration(client, log)
   await applyKindleMigration(client, log)
+  await applyAutoApproveMigration(client, log)
 }

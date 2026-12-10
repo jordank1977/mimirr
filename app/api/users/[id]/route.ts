@@ -62,6 +62,17 @@ async function patchHandler(
       )
     }
 
+    const targetUser = await UserService.getUserById(userId)
+    if (!targetUser) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+    if (targetUser.username === 'system_sync') {
+      return NextResponse.json(
+        { error: 'System sync account cannot be modified' },
+        { status: 403 }
+      )
+    }
+
     // Prevent admin from demoting themselves
     if (userId === admin.userId && validationResult.data.role === 'user') {
       return NextResponse.json(
@@ -105,6 +116,17 @@ async function deleteHandler(
 
     if (isNaN(userId)) {
       return NextResponse.json({ error: 'Invalid user ID' }, { status: 400 })
+    }
+
+    const targetUser = await UserService.getUserById(userId)
+    if (!targetUser) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+    if (targetUser.username === 'system_sync') {
+      return NextResponse.json(
+        { error: 'System sync account cannot be modified' },
+        { status: 403 }
+      )
     }
 
     // Prevent self-deletion

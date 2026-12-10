@@ -13,6 +13,7 @@ interface User {
   email: string
   displayName: string | null
   role: 'admin' | 'user'
+  autoApprove: boolean
   createdAt: Date
   lastLoginAt: Date | null
 }
@@ -31,6 +32,8 @@ export default function UsersManagementPage() {
     regularUsers: 0,
   })
   const [loading, setLoading] = useState(true)
+  const [updatingUserId, setUpdatingUserId] = useState<number | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<{
@@ -50,6 +53,7 @@ export default function UsersManagementPage() {
     password: '',
     displayName: '',
     role: 'user' as 'admin' | 'user',
+    autoApprove: false,
   })
 
   useEffect(() => {
@@ -71,6 +75,7 @@ export default function UsersManagementPage() {
 
   async function handleCreateUser(e: React.FormEvent) {
     e.preventDefault()
+    setActionError(null)
 
     try {
       const response = await fetch('/api/users', {
@@ -81,6 +86,7 @@ export default function UsersManagementPage() {
 
       if (!response.ok) {
         const error = await response.json()
+        setActionError(error.error || 'Failed to create user')
         logToClient('error', 'Failed to create user:', { error: error.error instanceof Error ? error.error.message : error.error })
         return
       }
@@ -92,14 +98,18 @@ export default function UsersManagementPage() {
         password: '',
         displayName: '',
         role: 'user',
+        autoApprove: false,
       })
       await fetchUsers()
     } catch (error) {
+      setActionError('Failed to create user')
       logToClient('error', 'Failed to create user:', { error: error instanceof Error ? error.message : error })
     }
   }
 
   async function handleUpdateUser(userId: number, updates: Partial<User>) {
+    setActionError(null)
+    setUpdatingUserId(userId)
     try {
       const response = await fetch(`/api/users/${userId}`, {
         method: 'PATCH',
@@ -109,6 +119,7 @@ export default function UsersManagementPage() {
 
       if (!response.ok) {
         const error = await response.json()
+        setActionError(error.error || 'Failed to update user')
         logToClient('error', 'Failed to update user:', { error: error.error instanceof Error ? error.error.message : error.error })
         return
       }
@@ -116,7 +127,10 @@ export default function UsersManagementPage() {
       setEditingUser(null)
       await fetchUsers()
     } catch (error) {
+      setActionError('Failed to update user')
       logToClient('error', 'Failed to update user:', { error: error instanceof Error ? error.message : error })
+    } finally {
+      setUpdatingUserId(null)
     }
   }
 
@@ -126,6 +140,7 @@ export default function UsersManagementPage() {
 
   async function confirmDeleteUser() {
     if (!deleteConfirm.id) return
+    setActionError(null)
 
     try {
       const response = await fetch(`/api/users/${deleteConfirm.id}`, {
@@ -134,12 +149,14 @@ export default function UsersManagementPage() {
 
       if (!response.ok) {
         const error = await response.json()
+        setActionError(error.error || 'Failed to delete user')
         logToClient('error', 'Failed to delete user:', { error: error.error instanceof Error ? error.error.message : error.error })
         return
       }
 
       await fetchUsers()
     } catch (error) {
+      setActionError('Failed to delete user')
       logToClient('error', 'Failed to delete user:', { error: error instanceof Error ? error.message : error })
     }
   }
@@ -147,6 +164,10 @@ export default function UsersManagementPage() {
   async function handleToggleRole(userId: number, currentRole: string) {
     const newRole = currentRole === 'admin' ? 'user' : 'admin'
     await handleUpdateUser(userId, { role: newRole as 'admin' | 'user' })
+  }
+
+  async function handleToggleAutoApprove(userId: number, currentAutoApprove: boolean) {
+    await handleUpdateUser(userId, { autoApprove: !currentAutoApprove })
   }
 
   if (loading) {
@@ -171,6 +192,12 @@ export default function UsersManagementPage() {
       </div>
 
       {/* Statistics */}
+      {actionError && (
+        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
+          {actionError}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-background-card border border-border rounded-lg p-4">
           <p className="text-sm text-foreground-muted">Total Users</p>
@@ -262,6 +289,23 @@ export default function UsersManagementPage() {
                   <option value="admin">Administrator</option>
                 </select>
               </div>
+              <div className="flex items-start gap-2.5 pt-1">
+                <input
+                  id="create-auto-approve"
+                  type="checkbox"
+                  checked={formData.autoApprove}
+                  onChange={(e) =>
+                    setFormData({ ...formData, autoApprove: e.target.checked })
+                  }
+                  className="mt-1 h-4 w-4 rounded border-border accent-primary"
+                />
+                <label htmlFor="create-auto-approve" className="text-sm">
+                  <span className="font-medium block">Auto-approve book requests</span>
+                  <span className="text-foreground-muted">
+                    Automatically approve and send this user&apos;s book requests to Bookshelf without manual admin review.
+                  </span>
+                </label>
+              </div>
               <div className="flex gap-2 pt-2">
                 <Button type="submit">Create User</Button>
                 <Button
@@ -289,7 +333,7 @@ export default function UsersManagementPage() {
               <CardContent className="p-4">
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="font-semibold">{user.username}</h3>
                       <span
                         className={`text-xs px-2 py-1 rounded-full font-medium ${
@@ -300,6 +344,11 @@ export default function UsersManagementPage() {
                       >
                         {user.role === 'admin' ? 'Admin' : 'User'}
                       </span>
+                      {user.autoApprove && (
+                        <span className="text-xs px-2 py-1 rounded-full font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                          Auto-Approve
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm text-foreground-muted mt-1">
                       {user.email}
@@ -320,23 +369,35 @@ export default function UsersManagementPage() {
                       )}
                     </p>
                   </div>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleToggleRole(user.id, user.role)}
-                    >
-                      {user.role === 'admin' ? 'Make User' : 'Make Admin'}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleDeleteUser(user.id, user.username)}
-                      className="text-red-600 hover:text-red-700"
-                    >
-                      Delete
-                    </Button>
-                  </div>
+                  {user.username !== 'system_sync' && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={updatingUserId === user.id}
+                        onClick={() => handleToggleAutoApprove(user.id, user.autoApprove)}
+                      >
+                        {user.autoApprove ? 'Disable Auto-Approve' : 'Enable Auto-Approve'}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={updatingUserId === user.id}
+                        onClick={() => handleToggleRole(user.id, user.role)}
+                      >
+                        {user.role === 'admin' ? 'Make User' : 'Make Admin'}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={updatingUserId === user.id}
+                        onClick={() => handleDeleteUser(user.id, user.username)}
+                        className="text-red-600 hover:text-red-700"
+                      >
+                        Delete
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>

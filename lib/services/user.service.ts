@@ -9,6 +9,7 @@ export interface CreateUserInput {
   password: string
   displayName?: string
   role?: 'admin' | 'user'
+  autoApprove?: boolean
 }
 
 export interface UpdateUserInput {
@@ -16,6 +17,7 @@ export interface UpdateUserInput {
   email?: string
   password?: string
   role?: 'admin' | 'user'
+  autoApprove?: boolean
 }
 
 export class UserService {
@@ -32,6 +34,7 @@ export class UserService {
           displayName: users.displayName,
           avatar: users.avatar,
           role: users.role,
+          autoApprove: users.autoApprove,
           createdAt: users.createdAt,
           updatedAt: users.updatedAt,
           lastLoginAt: users.lastLoginAt,
@@ -59,6 +62,7 @@ export class UserService {
           displayName: users.displayName,
           avatar: users.avatar,
           role: users.role,
+          autoApprove: users.autoApprove,
           createdAt: users.createdAt,
           updatedAt: users.updatedAt,
           lastLoginAt: users.lastLoginAt,
@@ -111,6 +115,7 @@ export class UserService {
         passwordHash,
         displayName: data.displayName || data.username,
         role: data.role || 'user',
+        autoApprove: data.autoApprove ?? false,
         createdAt: new Date(),
         updatedAt: new Date(),
       }
@@ -153,6 +158,9 @@ export class UserService {
       }
       if (data.role !== undefined) {
         updateData.role = data.role
+      }
+      if (data.autoApprove !== undefined) {
+        updateData.autoApprove = data.autoApprove
       }
 
       // If password is being updated, hash it
