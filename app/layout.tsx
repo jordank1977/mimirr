@@ -1,28 +1,32 @@
 import type { Metadata, Viewport } from 'next'
-import { Instrument_Sans, JetBrains_Mono, Newsreader } from 'next/font/google'
+import localFont from 'next/font/local'
 import { SetupChecker } from '@/components/setup-checker'
 import './globals.css'
 
-const instrumentSans = Instrument_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
+const instrumentSans = localFont({
+  src: './fonts/InstrumentSans-Variable-latin.woff2',
+  weight: '400 700',
+  style: 'normal',
   variable: '--font-sans',
   display: 'swap',
 })
 
-const newsreader = Newsreader({
-  subsets: ['latin'],
-  weight: ['400', '500'],
-  style: ['normal'],
+const newsreader = localFont({
+  src: './fonts/Newsreader-Variable-latin.woff2',
+  weight: '200 800',
+  style: 'normal',
   variable: '--font-serif',
   display: 'swap',
+  adjustFontFallback: 'Times New Roman',
 })
 
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500'],
+const jetbrainsMono = localFont({
+  src: './fonts/JetBrainsMono-Variable-latin.woff2',
+  weight: '400 800',
+  style: 'normal',
   variable: '--font-mono',
   display: 'swap',
+  adjustFontFallback: false,
 })
 
 export const viewport: Viewport = {
