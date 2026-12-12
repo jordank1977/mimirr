@@ -2,8 +2,18 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import Image from 'next/image'
 import { useRouter, usePathname } from 'next/navigation'
+import {
+  BookMarked,
+  BookOpen,
+  Compass,
+  Inbox,
+  LogOut,
+  Menu,
+  Search,
+  Settings,
+  X,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NotificationBell } from '@/components/layout/notification-bell'
@@ -44,142 +54,128 @@ export function Header({ user }: HeaderProps) {
 
   const showSearchBar = pathname !== '/discover'
 
+  const navItems = [
+    { href: '/discover', label: 'Discover', icon: Compass, active: pathname === '/discover' },
+    { href: '/requests', label: 'My requests', icon: BookMarked, active: pathname === '/requests' },
+    ...(user?.role === 'admin'
+      ? [{ href: '/requests/all', label: 'All requests', icon: Inbox, active: pathname === '/requests/all' }]
+      : []),
+    {
+      href: '/settings',
+      label: 'Settings',
+      icon: Settings,
+      active: pathname.startsWith('/settings'),
+    },
+  ]
+
   return (
-    <header className="border-b border-border bg-background-card backdrop-blur-sm sticky top-0 z-50">
-      <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-        <div className="flex items-center gap-4 md:gap-8">
-          <Link href="/discover" className="text-xl font-bold text-primary flex items-center gap-2">
-            <Image
-              src="/logo.png"
-              alt="Mimirr"
-              width={32}
-              height={32}
-              className="w-8 h-8"
-            />
-            Mimirr
+    <header className="sticky top-0 z-50 border-b border-border bg-background-deep/95 backdrop-blur-sm">
+      <div className="w-full max-w-[1440px] mx-auto px-6 md:px-8 h-14 flex items-center justify-between gap-6">
+        <div className="flex items-center gap-6">
+          <Link
+            href="/discover"
+            className="inline-flex items-center gap-2 text-foreground hover:opacity-90 transition-opacity duration-150 ease-unslop"
+          >
+            <BookOpen size={18} strokeWidth={1.5} className="text-primary shrink-0" />
+            <span className="font-serif text-lg font-medium tracking-[-0.01em] text-foreground">
+              Mimirr
+            </span>
           </Link>
-          <nav className="hidden md:flex gap-6">
-            <Link
-              href="/discover"
-              className="text-sm font-medium text-foreground-muted hover:text-foreground transition-colors"
-            >
-              Discover
-            </Link>
-            <Link
-              href="/requests"
-              className="text-sm font-medium text-foreground-muted hover:text-foreground transition-colors"
-            >
-              My Requests
-            </Link>
-            {user?.role === 'admin' && (
+
+          <nav className="hidden md:flex items-center gap-1">
+            {navItems.map((item) => (
               <Link
-                href="/requests/all"
-                className="text-sm font-medium text-foreground-muted hover:text-foreground transition-colors"
+                key={item.href}
+                href={item.href}
+                className={`h-8 px-3 rounded-md inline-flex items-center text-sm transition-colors duration-150 ease-unslop ${
+                  item.active
+                    ? 'bg-background-hover text-foreground font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                    : 'text-foreground-secondary hover:text-foreground hover:bg-background-hover/50'
+                }`}
               >
-                All Requests
+                {item.label}
               </Link>
-            )}
-            <Link
-              href="/settings"
-              className="text-sm font-medium text-foreground-muted hover:text-foreground transition-colors"
-            >
-              Settings
-            </Link>
+            ))}
           </nav>
         </div>
-        {user && (
-          <div className="flex items-center gap-2 sm:gap-4">
-            {/* Mobile menu button */}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="md:hidden"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open menu"
-            >
-              <svg
-                className="w-6 h-6"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M4 6h16M4 12h16M4 18h16"
-                />
-              </svg>
-            </Button>
 
-            {/* Desktop search bar - hidden on Discover page */}
+        {user && (
+          <div className="flex items-center gap-2 sm:gap-3">
             {showSearchBar && (
-              <form onSubmit={handleSearch} className="hidden lg:flex items-center gap-2">
-                <Input
-                  type="text"
-                  placeholder="Search books..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-40 xl:w-64"
-                />
-                <Button type="submit" size="sm" disabled={!searchQuery.trim()}>
-                  Search
-                </Button>
+              <form onSubmit={handleSearch} className="hidden lg:flex items-center">
+                <div className="relative">
+                  <Search
+                    size={16}
+                    strokeWidth={1.5}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    aria-label="Search books"
+                    className="h-9 w-52 xl:w-64 pl-9 pr-3 rounded-lg border border-border bg-background-card text-sm text-foreground placeholder:text-foreground-muted hover:border-border-light focus:outline-none focus:border-primary transition-colors duration-150 ease-unslop"
+                  />
+                </div>
               </form>
             )}
 
-            {/* Mobile search icon button */}
             {showSearchBar && !mobileSearchOpen && (
               <Button
                 variant="ghost"
-                size="sm"
+                size="icon"
                 className="lg:hidden"
                 onClick={() => setMobileSearchOpen(true)}
                 aria-label="Open search"
               >
-                <svg
-                  className="w-5 h-5"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                  />
-                </svg>
+                <Search size={18} strokeWidth={1.5} />
               </Button>
             )}
 
             <NotificationBell />
-            <span className="text-sm text-foreground-muted hidden sm:inline">
-              {user.username}
+
+            <div className="hidden sm:inline-flex items-center gap-2 pl-1 text-sm text-foreground-secondary">
+              <span>{user.username}</span>
               {user.role === 'admin' && (
-                <span className="ml-2 text-xs bg-primary text-white px-2 py-1 rounded-full font-medium">
+                <span className="font-mono text-[11px] text-foreground-muted px-1.5 py-0.5 rounded bg-background-hover border border-border leading-none">
                   Admin
                 </span>
               )}
-            </span>
-            <Button variant="ghost" size="sm" onClick={handleLogout} className="hidden sm:inline-flex">
-              Logout
+            </div>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleLogout}
+              className="hidden sm:inline-flex"
+            >
+              Log out
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              className="md:hidden"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+            >
+              <Menu size={18} strokeWidth={1.5} />
             </Button>
           </div>
         )}
       </div>
 
-      {/* Mobile search bar - expands below header */}
       {showSearchBar && mobileSearchOpen && (
         <div className="lg:hidden border-t border-border bg-background-card">
-          <div className="container mx-auto px-4 py-3">
+          <div className="w-full max-w-[1440px] mx-auto px-6 py-3">
             <form onSubmit={handleSearch} className="flex items-center gap-2">
               <Input
                 type="text"
-                placeholder="Search books..."
+                placeholder="Search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="flex-1"
+                className="flex-1 h-9"
                 autoFocus
               />
               <Button type="submit" size="sm" disabled={!searchQuery.trim()}>
@@ -188,75 +184,60 @@ export function Header({ user }: HeaderProps) {
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
+                size="icon"
                 onClick={() => setMobileSearchOpen(false)}
                 aria-label="Close search"
               >
-                <svg
-                  className="w-5 h-5"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
+                <X size={18} strokeWidth={1.5} />
               </Button>
             </form>
           </div>
         </div>
       )}
 
-      {/* Mobile Navigation Sheet */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent side="left">
           <SheetHeader>
             <SheetTitle>Navigation</SheetTitle>
           </SheetHeader>
-          <nav className="flex flex-col gap-4 mt-6">
-            <Link
-              href="/discover"
-              className="text-base font-medium text-foreground-muted hover:text-foreground transition-colors py-2"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              Discover
-            </Link>
-            <Link
-              href="/requests"
-              className="text-base font-medium text-foreground-muted hover:text-foreground transition-colors py-2"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              My Requests
-            </Link>
-            {user?.role === 'admin' && (
-              <Link
-                href="/requests/all"
-                className="text-base font-medium text-foreground-muted hover:text-foreground transition-colors py-2"
-                onClick={() => setMobileMenuOpen(false)}
-              >
-                All Requests
-              </Link>
+          <nav className="flex flex-col gap-1 mt-6">
+            {navItems.map((item) => {
+              const Icon = item.icon
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`h-9 px-3 rounded-lg flex items-center gap-2 text-sm transition-colors duration-150 ease-unslop ${
+                    item.active
+                      ? 'bg-background-hover text-foreground font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                      : 'text-foreground-secondary hover:text-foreground hover:bg-background-hover/50'
+                  }`}
+                >
+                  <Icon size={16} strokeWidth={1.5} className="w-4 shrink-0 text-foreground-muted" />
+                  <span>{item.label}</span>
+                </Link>
+              )
+            })}
+
+            <div className="border-t border-border my-3" />
+
+            {user && (
+              <div className="px-3 pb-2 flex items-center justify-between text-xs text-foreground-muted font-mono">
+                <span>{user.username}</span>
+                {user.role === 'admin' && <span>Admin</span>}
+              </div>
             )}
-            <Link
-              href="/settings"
-              className="text-base font-medium text-foreground-muted hover:text-foreground transition-colors py-2"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              Settings
-            </Link>
-            <div className="border-t border-border my-4"></div>
+
             <button
               onClick={() => {
                 setMobileMenuOpen(false)
                 handleLogout()
               }}
-              className="text-base font-medium text-accent-red hover:text-red-600 transition-colors py-2 text-left"
+              className="h-9 px-3 rounded-lg flex items-center gap-2 text-sm text-foreground-secondary hover:text-accent-red hover:bg-background-hover transition-colors duration-150 ease-unslop text-left"
             >
-              Log Out
+              <LogOut size={16} strokeWidth={1.5} className="w-4 shrink-0" />
+              <span>Log out</span>
             </button>
           </nav>
         </SheetContent>

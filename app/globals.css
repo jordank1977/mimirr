@@ -3,41 +3,40 @@
 @tailwind utilities;
 
 :root {
-  --background: #0f1419;
-  --foreground: #e4e6eb;
+  --background: #161513;
+  --foreground: #efe9de;
 }
 
 body {
   color: var(--foreground);
   background: var(--background);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Hardcover-inspired dark theme */
+/* Warm literary dark theme */
 .dark {
   color-scheme: dark;
 }
 
 /* Custom scrollbar */
 ::-webkit-scrollbar {
-  width: 10px;
+  width: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f1419;
+  background: #161513;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #374151;
-  border-radius: 5px;
+  background: #2a2825;
+  border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #4b5563;
+  background: #383530;
 }
 
 @layer utilities {

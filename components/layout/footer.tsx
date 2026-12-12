@@ -1,18 +1,9 @@
 export function Footer() {
   return (
-    <footer className="mt-auto border-t border-border bg-background-card">
-      <div className="container mx-auto px-4 py-4">
-        <p className="text-xs text-foreground-muted text-center">
-          <a
-            href="https://www.flaticon.com/free-icons/memorization"
-            title="memorization icons"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-primary transition-colors"
-          >
-            Memorization icons created by nangicon - Flaticon
-          </a>
-        </p>
+    <footer className="mt-auto border-t border-border bg-background">
+      <div className="w-full max-w-[1440px] mx-auto px-6 md:px-8 h-12 flex items-center justify-between text-xs text-foreground-muted">
+        <span className="font-serif text-foreground-secondary">Mimirr</span>
+        <span className="font-mono">Personal library catalog</span>
       </div>
     </footer>
   )

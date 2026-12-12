@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
+import { BookOpen, Send } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { RequestStatusBadge } from './request-status-badge'
@@ -21,27 +22,27 @@ interface RequestCardProps {
 
 const kindleBadgeConfig: Record<
   'pending' | 'processing' | 'sent' | 'failed',
-  { label: string; className: string }
+  { label: string; dotClass: string; surfaceClass: string }
 > = {
   sent: {
     label: 'Sent to Kindle',
-    className:
-      'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800',
+    dotClass: 'bg-accent-green',
+    surfaceClass: 'border-border bg-background-deep text-foreground-secondary',
   },
   processing: {
-    label: 'Sending...',
-    className:
-      'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800',
+    label: 'Sending to Kindle',
+    dotClass: 'bg-accent-blue',
+    surfaceClass: 'border-border bg-background-deep text-foreground-secondary',
   },
   failed: {
-    label: 'Kindle Failed',
-    className:
-      'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 border border-red-200 dark:border-red-800',
+    label: 'Kindle failed',
+    dotClass: 'bg-accent-red',
+    surfaceClass: 'border-accent-red/30 bg-accent-red/10 text-accent-red',
   },
   pending: {
     label: 'Queued for Kindle',
-    className:
-      'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800',
+    dotClass: 'bg-accent-yellow',
+    surfaceClass: 'border-border bg-background-deep text-foreground-secondary',
   },
 }
 
@@ -66,8 +67,9 @@ export function KindleDeliveryBadge({ request }: { request: RequestWithBook }) {
 
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${config.className}`}
+      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] leading-none ${config.surfaceClass}`}
     >
+      <span className={`h-1.5 w-1.5 rounded-full ${config.dotClass}`} />
       {config.label}
     </span>
   )
@@ -137,12 +139,12 @@ export function RequestCard({
   return (
     <Card
       onClick={() => router.push(`/book/${request.bookId}`)}
-      className="overflow-hidden cursor-pointer hover:shadow-md hover:border-primary/40 transition-all"
+      className="overflow-hidden cursor-pointer transition-[background-color,border-color] duration-150 ease-unslop hover:bg-background-hover/60 hover:border-border-light"
     >
-      <CardContent className="p-4">
+      <CardContent className="p-4 sm:p-5">
         <div className="flex gap-4">
           {/* Book Cover */}
-          <div className="flex-shrink-0 w-16 h-24 relative bg-background-hover rounded overflow-hidden">
+          <div className="flex-shrink-0 w-16 h-24 relative rounded-md bg-background-deep ring-1 ring-inset ring-foreground/10 overflow-hidden">
             {coverUrl && !imageError ? (
               <Image
                 src={coverUrl}
@@ -150,30 +152,33 @@ export function RequestCard({
                 fill
                 className="object-cover"
                 sizes="64px"
-                unoptimized={coverUrl.startsWith('/api/mediacover/')}
+                unoptimized={
+                  coverUrl.startsWith('/api/mediacover/') ||
+                  coverUrl.includes('openlibrary.org')
+                }
                 onError={() => setImageError(true)}
               />
             ) : (
-              <div className="flex items-center justify-center h-full text-foreground-muted">
-                <span className="text-2xl">📚</span>
+              <div className="flex h-full items-center justify-center bg-background-hover border-l-2 border-foreground/10">
+                <BookOpen size={16} strokeWidth={1.5} className="text-foreground-muted" />
               </div>
             )}
           </div>
 
           {/* Request Details */}
           <div className="flex-1 min-w-0">
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
               <div className="flex-1 min-w-0">
-                <h3 className="font-semibold text-sm truncate">
+                <h3 className="text-base font-medium text-foreground truncate">
                   {request.bookTitle || 'Unknown Book'}
                 </h3>
-                <p className="text-xs text-foreground-muted truncate">
+                <p className="mt-0.5 text-xs text-foreground-secondary truncate">
                   {request.bookAuthor || 'Unknown Author'}
                 </p>
               </div>
-              <div className="flex items-center justify-end flex-wrap gap-1.5 flex-shrink-0">
+              <div className="flex items-center sm:justify-end flex-wrap gap-1.5 flex-shrink-0">
                 {request.profileName && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary border border-primary/20">
+                  <span className="inline-flex items-center rounded-md border border-border bg-background-deep px-2 py-1 font-mono text-[11px] leading-none text-foreground-secondary">
                     {request.profileName}
                   </span>
                 )}
@@ -181,44 +186,58 @@ export function RequestCard({
                 <RequestStatusBadge status={request.status} />
               </div>
             </div>
+
             {request.status === 'error' && request.notes && (
-              <div className="mt-2 p-2 bg-red-100 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-xs rounded border border-red-200 dark:border-red-800/30 whitespace-pre-wrap">
+              <div className="mt-2.5 rounded-lg border border-accent-red/30 bg-accent-red/10 px-3 py-2 text-xs text-accent-red whitespace-pre-wrap">
                 {request.notes.includes('MIMIRR_MANUAL_INTERVENTION_REQUIRED') ||
                 request.notes.includes('MIMIRR_SYNC_FAILED')
-                  ? 'Pending Admin Verification — our team has been notified.'
+                  ? 'Pending admin verification — an administrator has been notified'
                   : request.notes}
               </div>
             )}
 
-            <div className="mt-2 space-y-1 text-xs text-foreground-muted">
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-foreground-muted">
               {request.requestedBy && (
-                <p className="font-medium text-foreground">
-                  Requested by: {request.requestedBy === 'system_sync' ? 'Manually Added' : request.requestedBy}
-                </p>
+                <span>
+                  Requested by{' '}
+                  <span className="text-foreground-secondary">
+                    {request.requestedBy === 'system_sync'
+                      ? 'Manually added'
+                      : request.requestedBy}
+                  </span>
+                </span>
               )}
-              <p>Requested: {requestDate}</p>
+              <span>
+                Requested{' '}
+                <span className="font-mono tabular-nums">{requestDate}</span>
+              </span>
               {request.bookPublishedDate &&
                 new Date(request.bookPublishedDate) > new Date() && (
-                  <p className="text-primary font-medium">
-                    Releases:{' '}
-                    {new Date(
-                      request.bookPublishedDate
-                    ).toLocaleDateString(undefined, {
-                      year: 'numeric',
-                      month: 'long',
-                      day: 'numeric',
-                    })}
-                  </p>
+                  <span className="text-primary">
+                    Releases{' '}
+                    <span className="font-mono tabular-nums">
+                      {new Date(
+                        request.bookPublishedDate
+                      ).toLocaleDateString(undefined, {
+                        year: 'numeric',
+                        month: 'short',
+                        day: 'numeric',
+                      })}
+                    </span>
+                  </span>
                 )}
-              {request.notes && request.status !== 'error' && (
-                <p className="italic line-clamp-2">Note: {request.notes}</p>
-              )}
             </div>
+
+            {request.notes && request.status !== 'error' && (
+              <p className="mt-1.5 text-xs text-foreground-secondary line-clamp-2">
+                Note: {request.notes}
+              </p>
+            )}
 
             {isEbook &&
               request.kindleDeliveryStatus === 'failed' &&
               request.kindleError && (
-                <div className="mt-2 p-2 bg-red-100 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-xs rounded border border-red-200 dark:border-red-800/30 whitespace-pre-wrap">
+                <div className="mt-2.5 rounded-lg border border-accent-red/30 bg-accent-red/10 px-3 py-2 text-xs text-accent-red whitespace-pre-wrap">
                   Kindle delivery failed: {request.kindleError}
                 </div>
               )}
@@ -235,9 +254,9 @@ export function RequestCard({
                       e.stopPropagation()
                       onDelete(request.id)
                     }}
-                    className="text-red-600 hover:text-red-700"
+                    className="text-accent-red hover:text-accent-red hover:border-accent-red/40 hover:bg-accent-red/10"
                   >
-                    Cancel Request
+                    Cancel request
                   </Button>
                 )}
                 {showSendToKindleButton && (
@@ -247,8 +266,9 @@ export function RequestCard({
                     onClick={handleSendToKindle}
                     disabled={sendingKindle}
                   >
+                    <Send size={14} strokeWidth={1.5} />
                     {sendingKindle
-                      ? 'Sending...'
+                      ? 'Sending'
                       : isResend
                         ? 'Resend to Kindle'
                         : 'Send to Kindle'}

@@ -1,6 +1,6 @@
-import { Card } from '@/components/ui/card'
-import type { Author } from '@/types/bookinfo'
 import Image from 'next/image'
+import { Star } from 'lucide-react'
+import type { Author } from '@/types/bookinfo'
 
 interface AuthorCardProps {
   author: Author
@@ -8,76 +8,58 @@ interface AuthorCardProps {
 
 export function AuthorCard({ author }: AuthorCardProps) {
   return (
-    <Card className="overflow-hidden hover:ring-2 hover:ring-primary transition-all cursor-pointer group">
-      <div className="aspect-[3/4] relative bg-muted">
+    <div className="flex flex-col h-full rounded-xl border border-border bg-background-card p-3">
+      <div className="aspect-[3/4] relative overflow-hidden rounded-md bg-background-deep ring-1 ring-inset ring-foreground/10">
         {author.imageUrl && author.imageUrl !== 'null' ? (
           <Image
             src={author.imageUrl}
             alt={author.name}
             fill
-            className="object-cover group-hover:scale-105 transition-transform duration-300"
+            className="object-cover"
             sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 20vw"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-muted to-muted-foreground/10">
-            <div className="text-6xl font-bold text-muted-foreground/30">
+          <div className="w-full h-full flex items-center justify-center bg-background-hover">
+            <span className="font-serif text-4xl font-normal text-foreground-muted">
               {author.name.charAt(0)}
-            </div>
+            </span>
           </div>
         )}
       </div>
 
-      <div className="p-3">
-        <h3 className="font-semibold text-sm line-clamp-2 mb-1">
+      <div className="pt-3 flex-1 flex flex-col">
+        <h3 className="text-sm font-medium leading-snug text-foreground line-clamp-1">
           {author.name}
         </h3>
 
-        {author.description && (
-          <p className="text-xs text-foreground-muted line-clamp-2 mb-2">
+        {author.description ? (
+          <p className="mt-1 text-xs text-foreground-secondary line-clamp-2">
             {author.description}
           </p>
-        )}
+        ) : author.genres && author.genres.length > 0 ? (
+          <p className="mt-1 text-xs text-foreground-muted truncate">
+            {author.genres.slice(0, 2).join(', ')}
+          </p>
+        ) : null}
 
-        <div className="flex items-center gap-2 text-xs text-foreground-muted">
-          {author.avgRating !== undefined && author.avgRating !== null && (
-            <div className="flex items-center gap-1">
-              <div className="flex">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <span
-                    key={star}
-                    className={
-                      star <= Math.round(author.avgRating)
-                        ? 'text-yellow-500'
-                        : 'text-border'
-                    }
-                  >
-                    ★
-                  </span>
-                ))}
-              </div>
-              <span className="ml-0.5">{author.avgRating.toFixed(1)}</span>
-            </div>
-          )}
-          {author.bookCount > 0 && (
-            <span>
-              {author.bookCount} {author.bookCount === 1 ? 'book' : 'books'}
-            </span>
-          )}
-        </div>
-
-        {author.genres && author.genres.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1">
-            {author.genres.slice(0, 2).map((genre) => (
-              <span
-                key={genre}
-                className="text-xs px-2 py-0.5 bg-primary/10 text-primary rounded-full"
-              >
-                {genre}
+        {(author.avgRating !== undefined && author.avgRating !== null) || author.bookCount > 0 ? (
+          <div className="mt-auto pt-3 flex items-center justify-between gap-2 font-mono text-xs text-foreground-muted tabular-nums">
+            {author.avgRating !== undefined && author.avgRating !== null ? (
+              <span className="inline-flex items-center gap-1">
+                <Star size={12} strokeWidth={1.5} className="text-foreground-muted" />
+                {author.avgRating.toFixed(1)}
               </span>
-            ))}
+            ) : (
+              <span />
+            )}
+            {author.bookCount > 0 && (
+              <span>
+                {author.bookCount} {author.bookCount === 1 ? 'book' : 'books'}
+              </span>
+            )}
           </div>
-        )}
+        ) : null}
       </div>
-    </Card>
+    </div>
   )
 }

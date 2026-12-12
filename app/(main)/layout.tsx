@@ -81,8 +81,8 @@ export default function MainLayout({
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-foreground-muted">Loading...</div>
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-sm text-foreground-muted">Loading catalog</div>
       </div>
     )
   }
@@ -94,7 +94,9 @@ export default function MainLayout({
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <Header user={user} />
-      <main className="flex-1 container mx-auto px-4 py-8">{children}</main>
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-6 md:px-8 py-8 md:py-10">
+        {children}
+      </main>
       <Footer />
     </div>
   )

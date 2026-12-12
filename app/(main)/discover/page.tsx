@@ -3,9 +3,9 @@ import { logToClient } from "@/lib/utils/client-logger"
 
 import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { Search } from 'lucide-react'
 import { BookGrid } from '@/components/book/book-grid'
 import { AuthorGrid } from '@/components/author/author-grid'
-import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import type { Book, Author } from '@/types/bookinfo'
@@ -132,123 +132,144 @@ export default function DiscoverPage() {
     router.push('/discover')
   }
 
+  const isSearching = searchState === 'searching' || searchState === 'loading-details'
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
-        <p className="text-foreground-muted">Loading...</p>
+        <p className="text-sm text-foreground-muted">Loading catalog</p>
       </div>
     )
   }
 
   return (
-    <div className="space-y-4 md:space-y-8">
-      <div>
-        <h1 className="text-2xl md:text-3xl font-bold text-foreground mb-2">
-          Discover Books
-        </h1>
-        <p className="text-foreground-muted">
-          Search for books to request or explore popular books and authors. Lists below are personalized to your tastes!
-        </p>
-      </div>
+    <div className="space-y-10 md:space-y-12">
+      <div className="border-b border-border pb-8 space-y-6">
+        <div className="space-y-2 max-w-2xl">
+          <h1 className="font-serif text-3xl md:text-4xl font-normal tracking-[-0.02em] text-foreground">
+            Discover books
+          </h1>
+          <p className="text-sm md:text-base text-foreground-secondary">
+            Search the catalog to request titles for your library, or browse shelves shaped by your reading history
+          </p>
+        </div>
 
-      {/* Search Box */}
-      <Card>
-        <div className="p-6">
-          <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-2 sm:gap-4">
+        <form onSubmit={handleSearch} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 max-w-2xl">
+          <div className="relative flex-1">
+            <Search
+              size={16}
+              strokeWidth={1.5}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted"
+            />
             <Input
               type="text"
-              placeholder="Search by title or author..."
+              placeholder="Search by title, author, or ISBN"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="flex-1"
+              className="h-11 pl-9"
             />
-            <Button type="submit" disabled={searchState === 'searching' || searchState === 'loading-details' || !searchQuery.trim()}>
-              {searchState === 'searching' || searchState === 'loading-details' ? 'Searching...' : 'Search'}
+          </div>
+          <Button type="submit" size="lg" disabled={isSearching || !searchQuery.trim()}>
+            {isSearching ? 'Searching' : 'Search'}
+          </Button>
+          {hasSearched && (
+            <Button type="button" variant="outline" size="lg" onClick={clearSearch}>
+              Clear
             </Button>
-            {hasSearched && (
-              <Button type="button" variant="outline" onClick={clearSearch}>
-                Clear
-              </Button>
-            )}
-          </form>
-        </div>
-      </Card>
+          )}
+        </form>
+      </div>
 
-      {/* Search Results */}
       {hasSearched && (
         <section>
-          <Card className="mb-6 hover:bg-background-card">
-            <CardHeader>
-              <CardTitle className="text-2xl">
-                Search Results
-                {searchState === 'success' && searchResults.length > 0 && (
-                  <span className="text-foreground-muted text-base ml-2 font-normal">
-                    ({searchResults.length} {searchResults.length === 1 ? 'book' : 'books'} found)
-                  </span>
-                )}
-              </CardTitle>
-            </CardHeader>
-          </Card>
+          <div className="flex items-baseline justify-between gap-4 border-b border-border pb-3 mb-6">
+            <h2 className="font-serif text-xl md:text-2xl font-normal text-foreground">
+              Search results
+            </h2>
+            {searchState === 'success' && (
+              <span className="font-mono text-xs text-foreground-muted tabular-nums">
+                {searchResults.length} {searchResults.length === 1 ? 'book' : 'books'}
+              </span>
+            )}
+          </div>
+
           {searchState === 'searching' && (
-            <div className="text-center py-12">
-              <p className="text-foreground-muted">Searching Readarr...</p>
+            <div className="rounded-xl border border-border bg-background-card/50 px-6 py-8">
+              <p className="text-sm text-foreground-muted">Searching catalog</p>
             </div>
           )}
           {searchState === 'loading-details' && (
-            <div className="text-center py-12">
-              <p className="text-foreground-muted animate-pulse">Pulling in publishers and descriptions...</p>
+            <div className="rounded-xl border border-border bg-background-card/50 px-6 py-8">
+              <p className="text-sm text-foreground-muted">Loading edition details</p>
             </div>
           )}
           {searchState === 'error' && (
-            <div className="text-center py-12">
-              <p className="text-red-500">Something went wrong while searching. Please try again.</p>
+            <div className="rounded-xl border border-accent-red/30 bg-accent-red/10 px-6 py-8">
+              <p className="text-sm text-accent-red">Search failed — try again in a moment</p>
             </div>
           )}
           {searchState === 'success' && (
             <BookGrid
               books={searchResults}
-              emptyMessage="No books found. Try a different search term."
+              emptyMessage="No matching books found — try another title or author"
             />
           )}
         </section>
       )}
 
-      {/* Only show sections if not searching */}
       {!hasSearched && personalizedBooks && (
         <>
           <section>
-            <Card className="mb-6 hover:bg-background-card">
-              <CardHeader>
-                <CardTitle className="text-2xl">Popular Books</CardTitle>
-              </CardHeader>
-            </Card>
+            <div className="flex items-baseline justify-between gap-4 border-b border-border pb-3 mb-6">
+              <h2 className="font-serif text-xl md:text-2xl font-normal text-foreground">
+                Popular books
+              </h2>
+              {personalizedBooks.hasRequests && personalizedBooks.popularForYou.length > 0 && (
+                <span className="font-mono text-xs text-foreground-muted tabular-nums">
+                  {personalizedBooks.popularForYou.length}{' '}
+                  {personalizedBooks.popularForYou.length === 1 ? 'title' : 'titles'}
+                </span>
+              )}
+            </div>
             <BookGrid
               books={personalizedBooks.hasRequests ? personalizedBooks.popularForYou : []}
-              emptyMessage="Request some books to populate this personalized list!"
+              emptyMessage="Request a few titles to unlock recommendations popular with readers like you"
             />
           </section>
 
           <section>
-            <Card className="mb-6 hover:bg-background-card">
-              <CardHeader>
-                <CardTitle className="text-2xl">New Releases</CardTitle>
-              </CardHeader>
-            </Card>
+            <div className="flex items-baseline justify-between gap-4 border-b border-border pb-3 mb-6">
+              <h2 className="font-serif text-xl md:text-2xl font-normal text-foreground">
+                New releases
+              </h2>
+              {personalizedBooks.hasRequests && personalizedBooks.newForYou.length > 0 && (
+                <span className="font-mono text-xs text-foreground-muted tabular-nums">
+                  {personalizedBooks.newForYou.length}{' '}
+                  {personalizedBooks.newForYou.length === 1 ? 'title' : 'titles'}
+                </span>
+              )}
+            </div>
             <BookGrid
               books={personalizedBooks.hasRequests ? personalizedBooks.newForYou : []}
-              emptyMessage="Request some books to populate this personalized list!"
+              emptyMessage="Recent releases matching your reading history will appear here after your first request"
             />
           </section>
 
           <section>
-            <Card className="mb-6 hover:bg-background-card">
-              <CardHeader>
-                <CardTitle className="text-2xl">Recommended Authors</CardTitle>
-              </CardHeader>
-            </Card>
+            <div className="flex items-baseline justify-between gap-4 border-b border-border pb-3 mb-6">
+              <h2 className="font-serif text-xl md:text-2xl font-normal text-foreground">
+                Recommended authors
+              </h2>
+              {personalizedBooks.hasRequests && personalizedBooks.authorsForYou.length > 0 && (
+                <span className="font-mono text-xs text-foreground-muted tabular-nums">
+                  {personalizedBooks.authorsForYou.length}{' '}
+                  {personalizedBooks.authorsForYou.length === 1 ? 'author' : 'authors'}
+                </span>
+              )}
+            </div>
             <AuthorGrid
               authors={personalizedBooks.hasRequests ? personalizedBooks.authorsForYou : []}
-              emptyMessage="Request some books to populate this personalized list!"
+              emptyMessage="Authors related to your requested books will appear here"
             />
           </section>
         </>

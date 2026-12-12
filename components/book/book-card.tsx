@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { Card, CardContent } from '@/components/ui/card'
+import { BookOpen, Star } from 'lucide-react'
 import type { Book } from '@/types/bookinfo'
 import { formatCoverImageUrl } from '@/lib/utils/format-cover-image'
 
@@ -25,8 +25,15 @@ const broadGenres = new Set([
   'Cultural',
   'Adult Fiction',
   'Novels',
-  'Biography Memoir'
+  'Biography Memoir',
 ])
+
+const statusConfig: Record<string, { label: string; dotClass: string }> = {
+  Available: { label: 'Available', dotClass: 'bg-accent-green' },
+  Requested: { label: 'Requested', dotClass: 'bg-accent-yellow' },
+  Processing: { label: 'Processing', dotClass: 'bg-primary' },
+  Unreleased: { label: 'Unreleased', dotClass: 'bg-foreground-muted' },
+}
 
 export function BookCard({ book }: BookCardProps) {
   const [imageError, setImageError] = useState(false)
@@ -50,35 +57,19 @@ export function BookCard({ book }: BookCardProps) {
     }
   }
 
-  // Filter out broad genres and show only specific ones
-  const specificGenres = book.genres?.filter(g => !broadGenres.has(g)) || []
-
-  // Get status badge info using existing standard badge colors
-  const getStatusBadge = () => {
-    if (!book.mimirrState || book.mimirrState === 'Unowned') return null
-
-    // We only support 'Requested', 'Processing', 'Available', 'Unreleased' on the card
-    const statusConfig: Record<string, { label: string, className: string }> = {
-      Requested: { label: 'Requested', className: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200' },
-      Processing: { label: 'Processing', className: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200' },
-      Available: { label: 'Available', className: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' },
-      Unreleased: { label: 'Unreleased', className: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200' },
-    }
-
-    const config = statusConfig[book.mimirrState as string]
-    if (!config) return null
-
-    return (
-      <div className={`absolute top-2 right-2 ${config.className} text-xs px-2 py-1 rounded-full font-medium shadow-sm`}>
-        {config.label}
-      </div>
-    )
-  }
+  const specificGenres = book.genres?.filter((g) => !broadGenres.has(g)) || []
+  const status =
+    book.mimirrState && book.mimirrState !== 'Unowned'
+      ? statusConfig[book.mimirrState as string]
+      : undefined
 
   return (
-    <Link href={`/book/${book.id}`}>
-      <Card className="h-full hover:shadow-lg transition-shadow cursor-pointer overflow-hidden">
-        <div className="aspect-[2/3] relative bg-background-hover">
+    <Link
+      href={`/book/${book.id}`}
+      className="group block h-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+    >
+      <div className="flex flex-col h-full rounded-xl border border-border bg-background-card p-3 transition-[background-color,border-color] duration-150 ease-unslop group-hover:bg-background-hover group-hover:border-border-light">
+        <div className="aspect-[2/3] relative overflow-hidden rounded-md bg-background-deep ring-1 ring-inset ring-foreground/10">
           {activeCoverUrl && !imageError ? (
             <Image
               src={activeCoverUrl}
@@ -86,58 +77,61 @@ export function BookCard({ book }: BookCardProps) {
               fill
               className="object-cover"
               sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
-              unoptimized={activeCoverUrl.startsWith('/api/mediacover/') || activeCoverUrl.includes('openlibrary.org')}
+              unoptimized={
+                activeCoverUrl.startsWith('/api/mediacover/') ||
+                activeCoverUrl.includes('openlibrary.org')
+              }
               onError={handleImageError}
             />
           ) : (
-            <div className="flex items-center justify-center h-full text-foreground-muted">
-              <span className="text-4xl">📚</span>
+            <div className="flex h-full flex-col justify-between bg-background-hover p-4 border-l-4 border-foreground/10">
+              <BookOpen size={16} strokeWidth={1.5} className="text-foreground-muted" />
+              <div className="space-y-1">
+                <p className="font-serif text-sm leading-snug text-foreground line-clamp-3">
+                  {book.title}
+                </p>
+                <p className="font-mono text-[11px] text-foreground-muted line-clamp-1">
+                  {book.author}
+                </p>
+              </div>
             </div>
           )}
-          {getStatusBadge()}
+
+          {status && (
+            <div className="absolute top-2 right-2 inline-flex items-center gap-1.5 rounded-md bg-background-deep/90 border border-border px-2 py-1 font-mono text-[11px] leading-none text-foreground backdrop-blur-[2px]">
+              <span className={`h-1.5 w-1.5 rounded-full ${status.dotClass}`} />
+              {status.label}
+            </div>
+          )}
         </div>
-        <CardContent className="p-4">
-          <h3 className="font-semibold text-sm line-clamp-2 mb-1">
+
+        <div className="pt-3 flex-1 flex flex-col">
+          <h3 className="text-sm font-medium leading-snug text-foreground line-clamp-2">
             {book.title}
           </h3>
-          <p className="text-xs text-foreground-muted line-clamp-1">
+          <p className="mt-1 text-xs text-foreground-secondary line-clamp-1">
             {book.author}
           </p>
-          {book.rating !== undefined && book.rating !== null && (
-            <div className="flex items-center gap-1 mt-2">
-              <div className="flex">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <span
-                    key={star}
-                    className={
-                      star <= Math.round(book.rating!)
-                        ? 'text-yellow-500'
-                        : 'text-border'
-                    }
-                  >
-                    ★
-                  </span>
-                ))}
-              </div>
-              <span className="text-xs text-foreground-muted ml-0.5">
-                {book.rating.toFixed(1)}
-              </span>
-            </div>
-          )}
-          {specificGenres.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {specificGenres.slice(0, 2).map((genre) => (
-                <span
-                  key={genre}
-                  className="text-xs px-2 py-0.5 bg-primary/10 text-primary rounded-full"
-                >
-                  {genre}
+
+          {(book.rating !== undefined && book.rating !== null) || specificGenres.length > 0 ? (
+            <div className="mt-auto pt-3 flex items-center justify-between gap-2 text-xs text-foreground-muted">
+              {book.rating !== undefined && book.rating !== null ? (
+                <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                  <Star size={12} strokeWidth={1.5} className="text-foreground-muted" />
+                  {book.rating.toFixed(1)}
                 </span>
-              ))}
+              ) : (
+                <span />
+              )}
+              {specificGenres.length > 0 && (
+                <span className="truncate text-xs text-foreground-muted">
+                  {specificGenres[0]}
+                </span>
+              )}
             </div>
-          )}
-        </CardContent>
-      </Card>
+          ) : null}
+        </div>
+      </div>
     </Link>
   )
 }

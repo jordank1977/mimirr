@@ -338,7 +338,7 @@ export default function UsersManagementPage() {
                       <span
                         className={`text-xs px-2 py-1 rounded-full font-medium ${
                           user.role === 'admin'
-                            ? 'bg-primary text-white'
+                            ? 'bg-primary text-primary-foreground'
                             : 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200'
                         }`}
                       >

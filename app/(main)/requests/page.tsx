@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { RequestCard } from '@/components/request/request-card'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { BookOpen, CheckCircle, XCircle } from 'lucide-react'
+import { CheckCircle2, RefreshCw, X, XCircle } from 'lucide-react'
 import type { RequestWithBook } from '@/lib/services/request.service'
 
 export default function RequestsPage() {
@@ -181,122 +181,109 @@ export default function RequestsPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
-        <p className="text-foreground-muted">Loading...</p>
+        <p className="text-sm text-foreground-muted">Loading requests</p>
       </div>
     )
   }
 
+  const statItems = [
+    { label: 'Total', value: stats.total, dotClass: '' },
+    { label: 'Pending', value: stats.pending, dotClass: 'bg-accent-yellow' },
+    { label: 'Unreleased', value: stats.unreleased, dotClass: 'bg-primary' },
+    { label: 'Processing', value: stats.processing, dotClass: 'bg-accent-blue' },
+    { label: 'Available', value: stats.available, dotClass: 'bg-accent-green' },
+    { label: 'Error', value: stats.error, dotClass: 'bg-accent-red' },
+  ]
+
+  const filterItems = [
+    { key: 'pending', label: 'Pending', count: stats.pending },
+    { key: 'unreleased', label: 'Unreleased', count: stats.unreleased },
+    { key: 'processing', label: 'Processing', count: stats.processing },
+    { key: 'available', label: 'Available', count: stats.available },
+    { key: 'error', label: 'Error', count: stats.error },
+    { key: 'all', label: 'All', count: stats.total },
+  ]
+
   return (
-    <div className="space-y-4 md:space-y-8">
-      <div>
-        <h1 className="text-2xl md:text-3xl font-bold text-foreground mb-2">
-          My Requests
-        </h1>
-        <p className="text-foreground-muted">
-          View and manage your book requests
-        </p>
+    <div className="space-y-8">
+      <div className="border-b border-border pb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div className="space-y-1.5">
+          <h1 className="font-serif text-3xl md:text-4xl font-normal tracking-[-0.02em] text-foreground">
+            My requests
+          </h1>
+          <p className="text-sm md:text-base text-foreground-secondary">
+            Track books and audiobooks requested for your library
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handlePollStatus}
+          disabled={
+            polling || (stats.processing === 0 && stats.unreleased === 0 && stats.error === 0)
+          }
+          className="w-full sm:w-auto"
+        >
+          <RefreshCw size={14} strokeWidth={1.5} />
+          {polling ? 'Checking status' : 'Check status'}
+        </Button>
       </div>
 
       {/* Statistics */}
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Total</p>
-          <p className="text-2xl font-bold">{stats.total}</p>
-        </div>
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Pending</p>
-          <p className="text-2xl font-bold text-yellow-600">{stats.pending}</p>
-        </div>
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Unreleased</p>
-          <p className="text-2xl font-bold text-primary">{stats.unreleased}</p>
-        </div>
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Processing</p>
-          <p className="text-2xl font-bold text-green-600">{stats.processing}</p>
-        </div>
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Available</p>
-          <p className="text-2xl font-bold text-blue-600">{stats.available}</p>
-        </div>
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Error</p>
-          <p className="text-2xl font-bold text-red-600">{stats.error}</p>
-        </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {statItems.map((item) => (
+          <div
+            key={item.label}
+            className="rounded-xl border border-border bg-background-card px-4 py-3.5"
+          >
+            <p className="flex items-center gap-1.5 text-xs text-foreground-muted">
+              {item.dotClass && (
+                <span className={`h-1.5 w-1.5 rounded-full ${item.dotClass}`} />
+              )}
+              {item.label}
+            </p>
+            <p className="mt-1.5 font-mono text-2xl font-normal tabular-nums text-foreground">
+              {item.value}
+            </p>
+          </div>
+        ))}
       </div>
 
-      {/* Filter Buttons */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
-          <Button
-            variant={filter === 'pending' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('pending')}
-          >
-            Pending ({stats.pending})
-          </Button>
-          <Button
-            variant={filter === 'unreleased' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('unreleased')}
-          >
-            Unreleased ({stats.unreleased})
-          </Button>
-          <Button
-            variant={filter === 'processing' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('processing')}
-          >
-            Processing ({stats.processing})
-          </Button>
-          <Button
-            variant={filter === 'available' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('available')}
-          >
-            Available ({stats.available})
-          </Button>
-          <Button
-            variant={filter === 'error' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('error')}
-          >
-            Error ({stats.error})
-          </Button>
-          <Button
-            variant={filter === 'all' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('all')}
-          >
-            All ({stats.total})
-          </Button>
-        </div>
-        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handlePollStatus}
-            disabled={
-              polling || (stats.processing === 0 && stats.unreleased === 0 && stats.error === 0)
-            }
-            className="w-full sm:w-auto"
-          >
-            {polling ? 'Checking...' : 'Check Status Now'}
-          </Button>
-        </div>
+      {/* Segmented Filter Bar */}
+      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-background-deep p-1 w-fit max-w-full">
+        {filterItems.map((item) => {
+          const active = filter === item.key
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setFilter(item.key)}
+              className={`h-8 px-3 rounded-lg inline-flex items-center gap-2 text-sm transition-colors duration-150 ease-unslop focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${
+                active
+                  ? 'bg-background-hover text-foreground font-medium border border-border-light'
+                  : 'text-foreground-secondary hover:text-foreground border border-transparent hover:bg-background-card/60'
+              }`}
+            >
+              <span>{item.label}</span>
+              <span className="font-mono text-xs text-foreground-muted tabular-nums">
+                {item.count}
+              </span>
+            </button>
+          )
+        })}
       </div>
 
       {/* Requests List */}
       {filteredRequests.length === 0 ? (
-        <div className="text-center py-12">
-          <p className="text-foreground-muted">
+        <div className="rounded-xl border border-border bg-background-card/50 px-6 py-8">
+          <p className="text-sm text-foreground-muted">
             {filter === 'all'
-              ? "You haven't made any requests yet. Start by searching for books!"
-              : `No ${filter} requests found.`}
+              ? 'No requests yet — search the catalog to request your first book'
+              : `No ${filter} requests`}
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {filteredRequests.map((request) => (
             <RequestCard
               key={request.id}
@@ -313,32 +300,36 @@ export default function RequestsPage() {
         open={deleteConfirm.show}
         onOpenChange={(show) => setDeleteConfirm({ show, id: null })}
         onConfirm={confirmDelete}
-        title="Cancel Request"
+        title="Cancel request"
         description="Are you sure you want to cancel this request? This action cannot be undone."
-        confirmText="Cancel Request"
-        cancelText="Keep Request"
+        confirmText="Cancel request"
+        cancelText="Keep request"
         variant="destructive"
       />
 
       {/* Toast Notification */}
       {toast.show && (
-        <div className="fixed bottom-4 right-4 z-50 animate-in fade-in slide-in-from-bottom-5">
-          <div className={`flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg border ${
-            toast.type === 'success' 
-              ? 'bg-green-50 border-green-200 text-green-800' 
-              : 'bg-red-50 border-red-200 text-red-800'
-          }`}>
+        <div className="fixed bottom-4 right-4 z-50">
+          <div
+            className={`flex items-center gap-3 rounded-xl border bg-background-card px-4 py-3 shadow-xl ${
+              toast.type === 'success'
+                ? 'border-accent-green/40'
+                : 'border-accent-red/40'
+            }`}
+          >
             {toast.type === 'success' ? (
-              <CheckCircle className="w-5 h-5" />
+              <CheckCircle2 size={16} strokeWidth={1.5} className="text-accent-green flex-shrink-0" />
             ) : (
-              <XCircle className="w-5 h-5" />
+              <XCircle size={16} strokeWidth={1.5} className="text-accent-red flex-shrink-0" />
             )}
-            <span className="font-medium">{toast.message}</span>
+            <span className="text-sm text-foreground">{toast.message}</span>
             <button
-              onClick={() => setToast(prev => ({ ...prev, show: false }))}
-              className="ml-2 text-foreground-muted hover:text-foreground"
+              type="button"
+              onClick={() => setToast((prev) => ({ ...prev, show: false }))}
+              aria-label="Dismiss notification"
+              className="ml-1 rounded-md p-1 text-foreground-muted hover:text-foreground hover:bg-background-hover transition-colors duration-150 ease-unslop"
             >
-              ×
+              <X size={14} strokeWidth={1.5} />
             </button>
           </div>
         </div>

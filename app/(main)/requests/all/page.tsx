@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { RequestStatusBadge } from '@/components/request/request-status-badge'
 import { KindleDeliveryBadge } from '@/components/request/request-card'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { BookOpen, CheckCircle, XCircle } from 'lucide-react'
+import { BookOpen, CheckCircle2, RefreshCw, X, XCircle } from 'lucide-react'
 import type { RequestWithBook } from '@/lib/services/request.service'
 import { formatCoverImageUrl } from '@/lib/utils/format-cover-image'
 
@@ -19,8 +19,8 @@ function AdminRequestCover({ coverImage, title }: { coverImage?: string | null; 
 
   if (!coverUrl || imageError) {
     return (
-      <div className="flex items-center justify-center h-full text-foreground-muted">
-        <span className="text-2xl">📚</span>
+      <div className="flex h-full items-center justify-center bg-background-hover border-l-2 border-foreground/10">
+        <BookOpen size={16} strokeWidth={1.5} className="text-foreground-muted" />
       </div>
     )
   }
@@ -32,7 +32,10 @@ function AdminRequestCover({ coverImage, title }: { coverImage?: string | null; 
       fill
       className="object-cover"
       sizes="64px"
-      unoptimized={coverUrl.startsWith('/api/mediacover/')}
+      unoptimized={
+        coverUrl.startsWith('/api/mediacover/') ||
+        coverUrl.includes('openlibrary.org')
+      }
       onError={() => setImageError(true)}
     />
   )
@@ -225,124 +228,105 @@ export default function AllRequestsPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
-        <p className="text-foreground-muted">Loading...</p>
+        <p className="text-sm text-foreground-muted">Loading requests</p>
       </div>
     )
   }
 
+  const statItems = [
+    { label: 'Total', value: stats.total, dotClass: '' },
+    { label: 'Pending', value: stats.pending, dotClass: 'bg-accent-yellow' },
+    { label: 'Unreleased', value: stats.unreleased, dotClass: 'bg-primary' },
+    { label: 'Processing', value: stats.processing, dotClass: 'bg-accent-blue' },
+    { label: 'Available', value: stats.available, dotClass: 'bg-accent-green' },
+    { label: 'Declined', value: stats.declined, dotClass: 'bg-accent-red' },
+  ]
+
+  const filterItems = [
+    { key: 'pending', label: 'Pending', count: stats.pending },
+    { key: 'unreleased', label: 'Unreleased', count: stats.unreleased },
+    { key: 'processing', label: 'Processing', count: stats.processing },
+    { key: 'available', label: 'Available', count: stats.available },
+    { key: 'declined', label: 'Declined', count: stats.declined },
+    { key: 'error', label: 'Error', count: stats.error },
+    { key: 'all', label: 'All', count: stats.total },
+  ]
+
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground mb-2">
-          All Requests (Admin)
-        </h1>
-        <p className="text-foreground-muted">
-          Manage all user book requests
-        </p>
+      <div className="border-b border-border pb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div className="space-y-1.5">
+          <h1 className="font-serif text-3xl md:text-4xl font-normal tracking-[-0.02em] text-foreground">
+            All requests
+          </h1>
+          <p className="text-sm md:text-base text-foreground-secondary">
+            Review, approve, and manage household book requests
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handlePollStatus}
+          disabled={polling || (stats.processing === 0 && stats.unreleased === 0 && stats.error === 0)}
+          className="w-full sm:w-auto"
+        >
+          <RefreshCw size={14} strokeWidth={1.5} />
+          {polling ? 'Checking status' : 'Check status'}
+        </Button>
       </div>
 
       {/* Statistics */}
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Total</p>
-          <p className="text-2xl font-bold">{stats.total}</p>
-        </div>
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Pending</p>
-          <p className="text-2xl font-bold text-yellow-600">{stats.pending}</p>
-        </div>
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Unreleased</p>
-          <p className="text-2xl font-bold text-primary">{stats.unreleased}</p>
-        </div>
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Processing</p>
-          <p className="text-2xl font-bold text-blue-600">{stats.processing}</p>
-        </div>
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Available</p>
-          <p className="text-2xl font-bold text-green-600">{stats.available}</p>
-        </div>
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Declined</p>
-          <p className="text-2xl font-bold text-red-600">{stats.declined}</p>
-        </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {statItems.map((item) => (
+          <div
+            key={item.label}
+            className="rounded-xl border border-border bg-background-card px-4 py-3.5"
+          >
+            <p className="flex items-center gap-1.5 text-xs text-foreground-muted">
+              {item.dotClass && (
+                <span className={`h-1.5 w-1.5 rounded-full ${item.dotClass}`} />
+              )}
+              {item.label}
+            </p>
+            <p className="mt-1.5 font-mono text-2xl font-normal tabular-nums text-foreground">
+              {item.value}
+            </p>
+          </div>
+        ))}
       </div>
 
-      {/* Filter Buttons and Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant={filter === 'pending' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('pending')}
-          >
-            Pending ({stats.pending})
-          </Button>
-          <Button
-            variant={filter === 'unreleased' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('unreleased')}
-          >
-            Unreleased ({stats.unreleased})
-          </Button>
-          <Button
-            variant={filter === 'processing' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('processing')}
-          >
-            Processing ({stats.processing})
-          </Button>
-          <Button
-            variant={filter === 'available' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('available')}
-          >
-            Available ({stats.available})
-          </Button>
-          <Button
-            variant={filter === 'declined' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('declined')}
-          >
-            Declined ({stats.declined})
-          </Button>
-          <Button
-            variant={filter === 'error' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('error')}
-          >
-            Error ({stats.error})
-          </Button>
-          <Button
-            variant={filter === 'all' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setFilter('all')}
-          >
-            All ({stats.total})
-          </Button>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handlePollStatus}
-            disabled={polling || (stats.processing === 0 && stats.unreleased === 0 && stats.error === 0)}
-          >
-            {polling ? 'Checking...' : 'Check Status Now'}
-          </Button>
-        </div>
+      {/* Segmented Filter Bar */}
+      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-background-deep p-1 w-fit max-w-full">
+        {filterItems.map((item) => {
+          const active = filter === item.key
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setFilter(item.key)}
+              className={`h-8 px-3 rounded-lg inline-flex items-center gap-2 text-sm transition-colors duration-150 ease-unslop focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${
+                active
+                  ? 'bg-background-hover text-foreground font-medium border border-border-light'
+                  : 'text-foreground-secondary hover:text-foreground border border-transparent hover:bg-background-card/60'
+              }`}
+            >
+              <span>{item.label}</span>
+              <span className="font-mono text-xs text-foreground-muted tabular-nums">
+                {item.count}
+              </span>
+            </button>
+          )
+        })}
       </div>
 
       {/* Requests List */}
-      <div className="space-y-4">
+      <div className="space-y-3">
         {filteredRequests.length === 0 ? (
-          <div className="text-center py-12">
-            <p className="text-foreground-muted">
+          <div className="rounded-xl border border-border bg-background-card/50 px-6 py-8">
+            <p className="text-sm text-foreground-muted">
               {filter === 'all'
-                ? 'No requests found'
-                : `No ${filter} requests found`}
+                ? 'No requests yet'
+                : `No ${filter} requests`}
             </p>
           </div>
         ) : (
@@ -350,29 +334,29 @@ export default function AllRequestsPage() {
             <Card
               key={request.id}
               onClick={() => router.push(`/book/${request.bookId}`)}
-              className="overflow-hidden cursor-pointer hover:shadow-md hover:border-primary/40 transition-all"
+              className="overflow-hidden cursor-pointer transition-[background-color,border-color] duration-150 ease-unslop hover:bg-background-hover/60 hover:border-border-light"
             >
-              <CardContent className="p-4">
+              <CardContent className="p-4 sm:p-5">
                 <div className="flex gap-4">
                   {/* Book Cover */}
-                  <div className="flex-shrink-0 w-16 h-24 relative bg-background-hover rounded overflow-hidden">
+                  <div className="flex-shrink-0 w-16 h-24 relative rounded-md bg-background-deep ring-1 ring-inset ring-foreground/10 overflow-hidden">
                     <AdminRequestCover coverImage={request.bookCoverImage} title={request.bookTitle} />
                   </div>
 
                   {/* Request Details */}
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
-                        <h3 className="font-semibold text-sm truncate">
+                        <h3 className="text-base font-medium text-foreground truncate">
                           {request.bookTitle || 'Unknown Book'}
                         </h3>
-                        <p className="text-xs text-foreground-muted truncate">
+                        <p className="mt-0.5 text-xs text-foreground-secondary truncate">
                           {request.bookAuthor || 'Unknown Author'}
                         </p>
                       </div>
-                      <div className="flex items-center justify-end flex-wrap gap-1.5 flex-shrink-0">
+                      <div className="flex items-center sm:justify-end flex-wrap gap-1.5 flex-shrink-0">
                         {request.profileName && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary border border-primary/20">
+                          <span className="inline-flex items-center rounded-md border border-border bg-background-deep px-2 py-1 font-mono text-[11px] leading-none text-foreground-secondary">
                             {request.profileName}
                           </span>
                         )}
@@ -381,42 +365,53 @@ export default function AllRequestsPage() {
                       </div>
                     </div>
 
-                    <div className="mt-2 space-y-1 text-xs text-foreground-muted">
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-foreground-muted">
                       {request.requestedBy && (
-                        <p className="font-medium text-foreground">
-                          Requested by: {request.requestedBy === 'system_sync' ? 'Manually Added' : request.requestedBy}
-                        </p>
+                        <span>
+                          Requested by{' '}
+                          <span className="text-foreground-secondary">
+                            {request.requestedBy === 'system_sync'
+                              ? 'Manually added'
+                              : request.requestedBy}
+                          </span>
+                        </span>
                       )}
-                      <p>
-                        Requested:{' '}
-                        {new Date(request.requestedAt).toLocaleDateString()}
-                      </p>
+                      <span>
+                        Requested{' '}
+                        <span className="font-mono tabular-nums">
+                          {new Date(request.requestedAt).toLocaleDateString()}
+                        </span>
+                      </span>
                       {request.bookPublishedDate &&
                         new Date(request.bookPublishedDate) > new Date() && (
-                          <p className="text-primary font-medium">
-                            Releases:{' '}
-                            {new Date(
-                              request.bookPublishedDate
-                            ).toLocaleDateString(undefined, {
-                              year: 'numeric',
-                              month: 'long',
-                              day: 'numeric',
-                            })}
-                          </p>
-                        )}
-                      {request.notes && (
-                        <p className="italic line-clamp-2">
-                          Note: {request.notes}
-                        </p>
-                      )}
-                      {(request.instance ?? 'ebook') === 'ebook' &&
-                        request.kindleDeliveryStatus === 'failed' &&
-                        request.kindleError && (
-                          <div className="mt-2 p-2 bg-red-100 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-xs rounded border border-red-200 dark:border-red-800/30 whitespace-pre-wrap">
-                            Kindle delivery failed: {request.kindleError}
-                          </div>
+                          <span className="text-primary">
+                            Releases{' '}
+                            <span className="font-mono tabular-nums">
+                              {new Date(
+                                request.bookPublishedDate
+                              ).toLocaleDateString(undefined, {
+                                year: 'numeric',
+                                month: 'short',
+                                day: 'numeric',
+                              })}
+                            </span>
+                          </span>
                         )}
                     </div>
+
+                    {request.notes && request.status !== 'error' && (
+                      <p className="mt-1.5 text-xs text-foreground-secondary line-clamp-2">
+                        Note: {request.notes}
+                      </p>
+                    )}
+
+                    {(request.instance ?? 'ebook') === 'ebook' &&
+                      request.kindleDeliveryStatus === 'failed' &&
+                      request.kindleError && (
+                        <div className="mt-2.5 rounded-lg border border-accent-red/30 bg-accent-red/10 px-3 py-2 text-xs text-accent-red whitespace-pre-wrap">
+                          Kindle delivery failed: {request.kindleError}
+                        </div>
+                      )}
 
                     {/* Admin Actions */}
                     {(request.status === 'pending' || request.status === 'error') && (
@@ -430,7 +425,13 @@ export default function AllRequestsPage() {
                           }}
                           disabled={approvingId === request.id}
                         >
-                          {approvingId === request.id ? (request.status === 'error' ? 'Retrying...' : 'Approving...') : (request.status === 'error' ? 'Retry Import' : 'Approve')}
+                          {approvingId === request.id
+                            ? request.status === 'error'
+                              ? 'Retrying'
+                              : 'Approving'
+                            : request.status === 'error'
+                              ? 'Retry import'
+                              : 'Approve'}
                         </Button>
                         <Button
                           variant="outline"
@@ -444,9 +445,9 @@ export default function AllRequestsPage() {
                           Decline
                         </Button>
                         {request.status === 'error' && request.notes && (
-                           <div className="text-xs text-red-500 max-w-sm mt-1 sm:mt-0 font-medium whitespace-pre-wrap">
-                             {request.notes}
-                           </div>
+                          <div className="mt-1 sm:mt-0 rounded-lg border border-accent-red/30 bg-accent-red/10 px-3 py-1.5 text-xs text-accent-red max-w-md whitespace-pre-wrap">
+                            {request.notes}
+                          </div>
                         )}
                       </div>
                     )}
@@ -464,7 +465,7 @@ export default function AllRequestsPage() {
                             e.stopPropagation()
                             handleDelete(request.id)
                           }}
-                          className="text-red-600 hover:text-red-700"
+                          className="text-accent-red hover:text-accent-red hover:border-accent-red/40 hover:bg-accent-red/10"
                         >
                           Delete
                         </Button>
@@ -482,7 +483,7 @@ export default function AllRequestsPage() {
         open={declineConfirm.show}
         onOpenChange={(show) => setDeclineConfirm({ show, id: null })}
         onConfirm={confirmDecline}
-        title="Decline Request"
+        title="Decline request"
         description="Are you sure you want to decline this request? The user will not be notified."
         confirmText="Decline"
         cancelText="Cancel"
@@ -493,7 +494,7 @@ export default function AllRequestsPage() {
         open={deleteConfirm.show}
         onOpenChange={(show) => setDeleteConfirm({ show, id: null })}
         onConfirm={confirmDelete}
-        title="Delete Request"
+        title="Delete request"
         description="Are you sure you want to delete this request? This action cannot be undone."
         confirmText="Delete"
         cancelText="Cancel"
@@ -502,23 +503,27 @@ export default function AllRequestsPage() {
 
       {/* Toast Notification */}
       {toast.show && (
-        <div className="fixed bottom-4 right-4 z-50 animate-in fade-in slide-in-from-bottom-5">
-          <div className={`flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg border ${
-            toast.type === 'success' 
-              ? 'bg-green-50 border-green-200 text-green-800' 
-              : 'bg-red-50 border-red-200 text-red-800'
-          }`}>
+        <div className="fixed bottom-4 right-4 z-50">
+          <div
+            className={`flex items-center gap-3 rounded-xl border bg-background-card px-4 py-3 shadow-xl ${
+              toast.type === 'success'
+                ? 'border-accent-green/40'
+                : 'border-accent-red/40'
+            }`}
+          >
             {toast.type === 'success' ? (
-              <CheckCircle className="w-5 h-5" />
+              <CheckCircle2 size={16} strokeWidth={1.5} className="text-accent-green flex-shrink-0" />
             ) : (
-              <XCircle className="w-5 h-5" />
+              <XCircle size={16} strokeWidth={1.5} className="text-accent-red flex-shrink-0" />
             )}
-            <span className="font-medium">{toast.message}</span>
+            <span className="text-sm text-foreground">{toast.message}</span>
             <button
-              onClick={() => setToast(prev => ({ ...prev, show: false }))}
-              className="ml-2 text-foreground-muted hover:text-foreground"
+              type="button"
+              onClick={() => setToast((prev) => ({ ...prev, show: false }))}
+              aria-label="Dismiss notification"
+              className="ml-1 rounded-md p-1 text-foreground-muted hover:text-foreground hover:bg-background-hover transition-colors duration-150 ease-unslop"
             >
-              ×
+              <X size={14} strokeWidth={1.5} />
             </button>
           </div>
         </div>

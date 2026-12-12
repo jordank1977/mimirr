@@ -2,6 +2,7 @@
 import { logToClient } from '@/lib/utils/client-logger'
 
 import { useEffect, useState, use } from 'react'
+import { AlertCircle, ArrowLeft, CheckCircle2, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { BookDetails } from '@/components/book/book-details'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -30,6 +31,7 @@ interface RequestFeedback {
 
 interface ProfileRowBadge {
   label: string
+  dotClass: string
   className: string
 }
 
@@ -95,38 +97,44 @@ function getFallbackStatusPill(
   }
   if (rawStatus === 'pending' || state.mimirrState === 'Requested') {
     return {
-      label: `${shortLabel} · Pending Request`,
-      className: 'bg-amber-500/10 border border-amber-500/30 text-amber-400',
+      label: `${shortLabel} · Pending request`,
+      dotClass: 'bg-accent-yellow',
+      className: 'border-accent-yellow/30 bg-accent-yellow/10 text-foreground',
     }
   }
   if (rawStatus === 'approved') {
     return {
       label: `${shortLabel} · Approved`,
-      className: 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400',
+      dotClass: 'bg-accent-blue',
+      className: 'border-accent-blue/30 bg-accent-blue/10 text-foreground',
     }
   }
   if (rawStatus === 'processing' || state.mimirrState === 'Processing') {
     return {
       label: `${shortLabel} · Processing`,
-      className: 'bg-purple-500/10 border border-purple-500/30 text-purple-400',
+      dotClass: 'bg-accent-blue',
+      className: 'border-accent-blue/30 bg-accent-blue/10 text-foreground',
     }
   }
   if (rawStatus === 'unreleased' || state.mimirrState === 'Unreleased') {
     return {
-      label: `${shortLabel} · Upcoming Release (Monitored)`,
-      className: 'bg-primary/10 border border-primary/30 text-primary',
+      label: `${shortLabel} · Upcoming release`,
+      dotClass: 'bg-primary',
+      className: 'border-primary/30 bg-primary/10 text-foreground',
     }
   }
   if (rawStatus === 'error') {
     return {
-      label: `${shortLabel} · Pending Admin Verification`,
-      className: 'bg-red-500/10 border border-red-500/30 text-red-400',
+      label: `${shortLabel} · Pending admin verification`,
+      dotClass: 'bg-accent-red',
+      className: 'border-accent-red/30 bg-accent-red/10 text-foreground',
     }
   }
   if (rawStatus === 'declined') {
     return {
-      label: `${shortLabel} · Previously Declined`,
-      className: 'bg-red-500/10 border border-red-500/30 text-red-400',
+      label: `${shortLabel} · Previously declined`,
+      dotClass: 'bg-accent-red',
+      className: 'border-accent-red/30 bg-accent-red/10 text-foreground',
     }
   }
 
@@ -232,7 +240,7 @@ export default function BookPage({
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
-        <p className="text-foreground-muted">Loading...</p>
+        <p className="text-sm text-foreground-muted">Loading book details</p>
       </div>
     )
   }
@@ -240,10 +248,13 @@ export default function BookPage({
   if (loadError || !book) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh] gap-4">
-        <p className="text-foreground-muted">
+        <p className="text-sm text-foreground-muted">
           {loadError || 'Book not found'}
         </p>
-        <Button onClick={() => window.history.back()}>Go Back</Button>
+        <Button variant="outline" onClick={() => window.history.back()}>
+          <ArrowLeft size={16} strokeWidth={1.5} />
+          Go back
+        </Button>
       </div>
     )
   }
@@ -300,7 +311,7 @@ export default function BookPage({
     const instShortLabel = getInstanceShortLabel(inst)
     const instLibraryLabel = getInstanceLibraryLabel(inst)
     const neutralBadgeClass =
-      'bg-background-hover border border-border text-foreground-muted'
+      'border-border bg-background-hover text-foreground-secondary'
 
     if (instLocked) {
       return {
@@ -309,8 +320,9 @@ export default function BookPage({
         instance: inst,
         requestable: false,
         badge: {
-          label: 'Sync Required',
-          className: 'bg-amber-500/10 border border-amber-500/30 text-amber-400',
+          label: 'Sync required',
+          dotClass: 'bg-accent-yellow',
+          className: 'border-accent-yellow/30 bg-accent-yellow/10 text-foreground',
         },
       }
     }
@@ -331,11 +343,13 @@ export default function BookPage({
               label: specificFormat
                 ? `Available · ${specificFormat}`
                 : 'Available',
+              dotClass: 'bg-accent-green',
               className:
-                'bg-blue-500/10 border border-blue-500/30 text-blue-400',
+                'border-accent-green/30 bg-accent-green/10 text-foreground',
             }
           : {
-              label: `In ${instLibraryLabel} Library`,
+              label: `In ${instLibraryLabel} library`,
+              dotClass: 'bg-foreground-muted',
               className: neutralBadgeClass,
             },
       }
@@ -349,12 +363,14 @@ export default function BookPage({
         requestable: false,
         badge: matchesProfile
           ? {
-              label: 'Pending Request',
+              label: 'Pending request',
+              dotClass: 'bg-accent-yellow',
               className:
-                'bg-amber-500/10 border border-amber-500/30 text-amber-400',
+                'border-accent-yellow/30 bg-accent-yellow/10 text-foreground',
             }
           : {
               label: `Pending on ${instLibraryLabel}`,
+              dotClass: 'bg-foreground-muted',
               className: neutralBadgeClass,
             },
       }
@@ -369,11 +385,13 @@ export default function BookPage({
         badge: matchesProfile
           ? {
               label: 'Approved',
+              dotClass: 'bg-accent-blue',
               className:
-                'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400',
+                'border-accent-blue/30 bg-accent-blue/10 text-foreground',
             }
           : {
               label: `Active on ${instLibraryLabel}`,
+              dotClass: 'bg-foreground-muted',
               className: neutralBadgeClass,
             },
       }
@@ -388,11 +406,13 @@ export default function BookPage({
         badge: matchesProfile
           ? {
               label: 'Processing',
+              dotClass: 'bg-accent-blue',
               className:
-                'bg-purple-500/10 border border-purple-500/30 text-purple-400',
+                'border-accent-blue/30 bg-accent-blue/10 text-foreground',
             }
           : {
               label: `Active on ${instLibraryLabel}`,
+              dotClass: 'bg-foreground-muted',
               className: neutralBadgeClass,
             },
       }
@@ -406,11 +426,13 @@ export default function BookPage({
         requestable: false,
         badge: matchesProfile
           ? {
-              label: 'Upcoming Release (Monitored)',
-              className: 'bg-primary/10 border border-primary/30 text-primary',
+              label: 'Upcoming release · Monitored',
+              dotClass: 'bg-primary',
+              className: 'border-primary/30 bg-primary/10 text-foreground',
             }
           : {
               label: `Monitored on ${instLibraryLabel}`,
+              dotClass: 'bg-foreground-muted',
               className: neutralBadgeClass,
             },
       }
@@ -423,8 +445,9 @@ export default function BookPage({
         instance: inst,
         requestable: false,
         badge: {
-          label: 'Pending Admin Verification',
-          className: 'bg-red-500/10 border border-red-500/30 text-red-400',
+          label: 'Pending admin verification',
+          dotClass: 'bg-accent-red',
+          className: 'border-accent-red/30 bg-accent-red/10 text-foreground',
         },
       }
     }
@@ -436,8 +459,9 @@ export default function BookPage({
         instance: inst,
         requestable: true,
         badge: {
-          label: 'Previously Declined',
-          className: 'bg-red-500/10 border border-red-500/30 text-red-400',
+          label: 'Previously declined',
+          dotClass: 'bg-accent-red',
+          className: 'border-accent-red/30 bg-accent-red/10 text-foreground',
         },
       }
     }
@@ -534,28 +558,28 @@ export default function BookPage({
           if (isUpcomingRelease) {
             successMessage =
               succeeded.length > 1
-                ? `Your ${succeeded.length} requests (${names}) were automatically approved and will be monitored upon release. You can view all your requests on the My Requests page.`
-                : `Your request for ${names} was automatically approved and will be monitored upon release. You can view all your requests on the My Requests page.`
+                ? `Your ${succeeded.length} requests (${names}) were automatically approved and will be monitored upon release. You can view all your requests on the My requests page.`
+                : `Your request for ${names} was automatically approved and will be monitored upon release. You can view all your requests on the My requests page.`
           } else {
             successMessage =
               succeeded.length > 1
-                ? `Your ${succeeded.length} requests (${names}) were automatically approved and sent to Bookshelf! You can track their progress on the My Requests page.`
-                : `Your request for ${names} was automatically approved and sent to Bookshelf! You can track its progress on the My Requests page.`
+                ? `Your ${succeeded.length} requests (${names}) were automatically approved and sent to Bookshelf. You can track their progress on the My requests page.`
+                : `Your request for ${names} was automatically approved and sent to Bookshelf. You can track its progress on the My requests page.`
           }
         } else {
           successMessage =
             succeeded.length > 1
-              ? `Your ${succeeded.length} requests (${names}) have been submitted and are pending admin approval. You can view all your requests on the My Requests page.`
-              : `Your request for ${names} has been submitted and is pending admin approval. You can view all your requests on the My Requests page.`
+              ? `Your ${succeeded.length} requests (${names}) have been submitted and are pending admin approval. You can view all your requests on the My requests page.`
+              : `Your request for ${names} has been submitted and is pending admin approval. You can view all your requests on the My requests page.`
         }
 
         setRequestFeedback({
           type: 'success',
           title: isUpcomingRelease
-            ? 'Added to Unreleased Requests!'
+            ? 'Added to unreleased requests'
             : succeeded.length > 1
-              ? 'Requests Created Successfully!'
-              : 'Request Created Successfully!',
+              ? 'Requests submitted'
+              : 'Request submitted',
           message: successMessage,
         })
       } else if (succeeded.length > 0 && failed.length > 0) {
@@ -565,13 +589,13 @@ export default function BookPage({
           .join('; ')
         setRequestFeedback({
           type: 'partial',
-          title: 'Partially Submitted',
+          title: 'Partially submitted',
           message: `Submitted: ${succeededNames}. Failed: ${failedDetails}.`,
         })
       } else if (failed.length > 0) {
         setRequestFeedback({
           type: 'error',
-          title: 'Request Failed',
+          title: 'Request failed',
           message:
             failed.length === 1
               ? failed[0].error
@@ -667,29 +691,19 @@ export default function BookPage({
 
       {/* Always-Visible Library Availability Banner */}
       {availablePills.length > 0 && (
-        <div className="bg-blue-500/10 border border-blue-500/30 text-blue-300 px-4 py-3 rounded-md">
+        <div className="rounded-xl border border-accent-green/30 bg-accent-green/10 px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <svg
-                className="w-5 h-5 flex-shrink-0 text-blue-400"
-                fill="currentColor"
-                viewBox="0 0 20 20"
-              >
-                <path
-                  fillRule="evenodd"
-                  d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                  clipRule="evenodd"
-                />
-              </svg>
-              <span className="font-medium text-blue-200">
-                Available in Library
+              <CheckCircle2 size={16} strokeWidth={1.5} className="text-accent-green flex-shrink-0" />
+              <span className="text-sm font-medium text-foreground">
+                Available in library
               </span>
             </div>
             <div className="flex flex-wrap gap-2">
               {availablePills.map((pill) => (
                 <span
                   key={pill}
-                  className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-500/20 border border-blue-500/30 text-blue-200"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-accent-green/30 bg-background-deep/80 px-2.5 py-1 font-mono text-xs leading-none text-foreground"
                 >
                   {pill}
                 </span>
@@ -701,17 +715,18 @@ export default function BookPage({
 
       {/* Fallback Non-Available Status Pills when no request profiles are enabled */}
       {qualityProfiles.length === 0 && fallbackStatusPills.length > 0 && (
-        <div className="bg-background-card border border-border px-4 py-3 rounded-md">
+        <div className="rounded-xl border border-border bg-background-card px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-sm font-medium text-foreground">
-              Request Status
+              Request status
             </span>
             <div className="flex flex-wrap gap-2">
               {fallbackStatusPills.map((pill) => (
                 <span
                   key={pill.label}
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${pill.className}`}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] leading-none ${pill.className}`}
                 >
+                  <span className={`h-1.5 w-1.5 rounded-full ${pill.dotClass}`} />
                   {pill.label}
                 </span>
               ))}
@@ -723,37 +738,29 @@ export default function BookPage({
       {/* Inline Request Feedback */}
       {requestFeedback && (
         <div
-          className={`px-4 py-3 rounded-md border ${
+          className={`rounded-xl border px-4 py-3 ${
             requestFeedback.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              ? 'border-accent-green/30 bg-accent-green/10'
               : requestFeedback.type === 'partial'
-                ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                : 'bg-red-500/10 border-red-500/30 text-red-400'
+                ? 'border-accent-yellow/30 bg-accent-yellow/10'
+                : 'border-accent-red/30 bg-accent-red/10'
           }`}
         >
           <div className="flex items-start gap-3">
-            <svg
-              className="w-5 h-5 mt-0.5 flex-shrink-0"
-              fill="currentColor"
-              viewBox="0 0 20 20"
-            >
-              {requestFeedback.type === 'success' ? (
-                <path
-                  fillRule="evenodd"
-                  d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                  clipRule="evenodd"
-                />
-              ) : (
-                <path
-                  fillRule="evenodd"
-                  d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z"
-                  clipRule="evenodd"
-                />
-              )}
-            </svg>
+            {requestFeedback.type === 'success' ? (
+              <CheckCircle2 size={16} strokeWidth={1.5} className="mt-0.5 flex-shrink-0 text-accent-green" />
+            ) : (
+              <AlertCircle
+                size={16}
+                strokeWidth={1.5}
+                className={`mt-0.5 flex-shrink-0 ${
+                  requestFeedback.type === 'partial' ? 'text-accent-yellow' : 'text-accent-red'
+                }`}
+              />
+            )}
             <div>
-              <h4 className="font-medium mb-1">{requestFeedback.title}</h4>
-              <p className="text-sm">{requestFeedback.message}</p>
+              <h4 className="text-sm font-medium text-foreground mb-1">{requestFeedback.title}</h4>
+              <p className="text-sm text-foreground-secondary">{requestFeedback.message}</p>
             </div>
           </div>
         </div>
@@ -762,17 +769,17 @@ export default function BookPage({
       {qualityProfiles.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Request Options</CardTitle>
+            <CardTitle>Request options</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
               <div className="space-y-1">
                 <p className="text-sm font-medium text-foreground">
-                  Quality Profiles
+                  Quality profiles
                 </p>
                 {showSinglePerInstanceHint && (
                   <p className="text-xs text-foreground-muted">
-                    One quality profile can be requested per library instance.
+                    One quality profile can be selected per library instance
                   </p>
                 )}
               </div>
@@ -787,12 +794,12 @@ export default function BookPage({
                     <label
                       key={row.key}
                       htmlFor={inputId}
-                      className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-md border transition-colors ${
+                      className={`flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-[background-color,border-color] duration-150 ease-unslop ${
                         isDisabled
-                          ? 'bg-background/50 border-border/60 opacity-75 cursor-not-allowed'
+                          ? 'bg-background-deep/60 border-border/60 opacity-65 cursor-not-allowed'
                           : isChecked
                             ? 'bg-primary/10 border-primary/40 cursor-pointer'
-                            : 'bg-background-card border-border hover:bg-background-hover cursor-pointer'
+                            : 'bg-background-deep/40 border-border hover:bg-background-hover hover:border-border-light cursor-pointer'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
@@ -808,7 +815,7 @@ export default function BookPage({
                           {row.profile.name}
                         </span>
                         {showInstanceTag && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-background-hover border border-border text-foreground-muted flex-shrink-0">
+                          <span className="inline-flex items-center rounded-md border border-border bg-background-deep px-2 py-0.5 font-mono text-[11px] text-foreground-muted flex-shrink-0">
                             {getInstanceShortLabel(row.instance)}
                           </span>
                         )}
@@ -816,8 +823,9 @@ export default function BookPage({
 
                       {row.badge && (
                         <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium flex-shrink-0 ${row.badge.className}`}
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] leading-none flex-shrink-0 ${row.badge.className}`}
                         >
+                          <span className={`h-1.5 w-1.5 rounded-full ${row.badge.dotClass}`} />
                           {row.badge.label}
                         </span>
                       )}
@@ -844,7 +852,7 @@ export default function BookPage({
                     className="text-sm text-foreground cursor-pointer"
                   >
                     Email to my Kindle automatically when available{' '}
-                    <span className="text-xs text-foreground-muted">
+                    <span className="font-mono text-xs text-foreground-muted">
                       ({userKindleEmail})
                     </span>
                   </label>
@@ -856,21 +864,21 @@ export default function BookPage({
 
       {kindleFeedback && (
         <div
-          className={`px-4 py-3 rounded-md border text-sm ${
+          className={`rounded-xl border px-4 py-3 text-sm ${
             kindleFeedback.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-              : 'bg-red-500/10 border-red-500/30 text-red-400'
+              ? 'border-accent-green/30 bg-accent-green/10 text-foreground'
+              : 'border-accent-red/30 bg-accent-red/10 text-accent-red'
           }`}
         >
           {kindleFeedback.text}
         </div>
       )}
 
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap gap-3">
         {qualityProfiles.length > 0 && (
           <Button
             size="lg"
-            className="flex-1"
+            className="flex-1 sm:flex-initial sm:min-w-[220px]"
             onClick={handleRequest}
             disabled={
               requesting ||
@@ -879,14 +887,14 @@ export default function BookPage({
             }
           >
             {requesting
-              ? 'Requesting...'
+              ? 'Submitting request'
               : !hasAnyRequestableProfile
-                ? 'All Formats Available or Requested'
+                ? 'All formats available or requested'
                 : selectedProfiles.length > 1
-                  ? `Request ${selectedProfiles.length} Formats`
+                  ? `Request ${selectedProfiles.length} formats`
                   : isUpcomingRelease
-                    ? 'Request Upcoming Release'
-                    : 'Request Book'}
+                    ? 'Request upcoming release'
+                    : 'Request book'}
           </Button>
         )}
         {showOnDemandKindle && (
@@ -896,15 +904,17 @@ export default function BookPage({
             onClick={handleSendToKindle}
             disabled={sendingToKindle}
           >
+            <Send size={16} strokeWidth={1.5} />
             {sendingToKindle
-              ? 'Preparing & Sending...'
+              ? 'Sending to Kindle'
               : isKindleResend
                 ? 'Resend to Kindle'
                 : 'Send to Kindle'}
           </Button>
         )}
-        <Button variant="outline" onClick={() => window.history.back()}>
-          Go Back
+        <Button size="lg" variant="outline" onClick={() => window.history.back()}>
+          <ArrowLeft size={16} strokeWidth={1.5} />
+          Go back
         </Button>
       </div>
     </div>

@@ -10,35 +10,47 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Hardcover-inspired color scheme
+        // Warm Literary dark ramp
         background: {
-          DEFAULT: '#0f1419', // Deep dark background
-          card: '#1a1f2e', // Card background
-          hover: '#252b3b', // Hover state
+          deep: '#11100e',
+          DEFAULT: '#161513',
+          card: '#1c1a18',
+          hover: '#252320',
         },
         foreground: {
-          DEFAULT: '#e4e6eb', // Main text
-          muted: '#9ca3af', // Muted text
+          DEFAULT: '#efe9de',
+          secondary: '#b0a99d',
+          muted: '#918a7f',
         },
         primary: {
-          DEFAULT: '#8b5cf6', // Purple accent
-          hover: '#7c3aed',
-          light: '#a78bfa',
+          DEFAULT: '#d98a3c',
+          hover: '#e3984d',
+          light: '#eab072',
+          foreground: '#161513',
         },
         secondary: {
-          DEFAULT: '#4f46e5', // Indigo
-          hover: '#4338ca',
+          DEFAULT: '#252320',
+          hover: '#2e2b27',
+          foreground: '#efe9de',
         },
         accent: {
-          blue: '#3b82f6',
-          green: '#10b981',
-          yellow: '#f59e0b',
-          red: '#ef4444',
+          blue: '#5b9bd5',
+          green: '#4cc38a',
+          yellow: '#d99b38',
+          red: '#e5484d',
         },
         border: {
-          DEFAULT: '#2d3748',
-          light: '#374151',
+          DEFAULT: '#2a2825',
+          light: '#383530',
         },
+      },
+      fontFamily: {
+        sans: ['var(--font-sans)', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+        serif: ['var(--font-serif)', 'Georgia', 'serif'],
+        mono: ['var(--font-mono)', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+      },
+      transitionTimingFunction: {
+        unslop: 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
     },
   },

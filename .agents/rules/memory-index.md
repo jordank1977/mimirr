@@ -10,7 +10,7 @@ Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Ne
 - [system-rules.md](./system-rules.md) — ⚠ Safety non-negotiables: guarded git, protected files, sensor integrity, user approval
 - [feedback-git-safety.md](../memory/feedback-git-safety.md) — ⚠ Read-only git permitted, commits manual in IDE, scratch in .agents-dev/scripts/
 - [feedback-sandbox-verification.md](../memory/feedback-sandbox-verification.md) — ⚠ next build/lint break in sandbox; tsc sandboxed, build w/ bypass
-- [feedback-react-page-edits.md](../memory/feedback-react-page-edits.md) — ⚠ Unique edit targets on React returns; isolate action error state
+- [feedback-react-page-edits.md](../memory/feedback-react-page-edits.md) — ⚠ React return targets, numeric 0 JSX, twMerge & Warm Literary traps
 
 ## Bookshelf Integration
 - [reference-bookshelf-api.md](../memory/reference-bookshelf-api.md) — ⭐ Dual-instance API v1, Book-First, ManualImport/Rename, local source
@@ -35,6 +35,7 @@ Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Ne
 ## Active Developer Context & Plans (.agents-dev/)
 - [active-context.md](../../.agents-dev/active-context.md) — ⚡ Current session state, active target milestone, key documents
 - [progress.md](../../.agents-dev/progress.md) — ⚡ Session history, active milestone tracking, completed phase logs
+- [plan-ui-unslop.md](../../.agents-dev/plans/plan-ui-unslop.md) — 📋 Full-app Warm Literary UI unslop (Phases 1–2 complete, Phase 3 next)
 - [plan-request-profile-checkboxes.md](../../.agents-dev/plans/archive/plan-request-profile-checkboxes.md) — 📋 Profile checkboxes (Archived)
 - [plan-kindle-opf-cover-hardening.md](../../.agents-dev/plans/archive/plan-kindle-opf-cover-hardening.md) — 📋 Kindle OPF hardening (Archived)
 - [plan-send-to-kindle.md](../../.agents-dev/plans/archive/plan-send-to-kindle.md) — 📋 Send to Kindle pipeline (Archived)

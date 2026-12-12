@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { Search } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { BookGrid } from '@/components/book/book-grid'
@@ -53,63 +54,77 @@ export default function SearchPage() {
   const isComplete = searchState === 'success'
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground mb-2">
-          Search Books
-        </h1>
-        <p className="text-foreground-muted">
-          Search for books by title or author
-        </p>
+    <div className="space-y-10">
+      <div className="border-b border-border pb-8 space-y-6">
+        <div className="space-y-2 max-w-2xl">
+          <h1 className="font-serif text-3xl md:text-4xl font-normal tracking-[-0.02em] text-foreground">
+            Search catalog
+          </h1>
+          <p className="text-sm md:text-base text-foreground-secondary">
+            Find books and audiobooks by title, author, or ISBN
+          </p>
+        </div>
+
+        <form onSubmit={handleSearch} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 max-w-2xl">
+          <div className="relative flex-1">
+            <Search
+              size={16}
+              strokeWidth={1.5}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted"
+            />
+            <Input
+              type="text"
+              placeholder="Search by title, author, or ISBN"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="h-11 pl-9"
+            />
+          </div>
+          <Button type="submit" size="lg" disabled={isLoading || !query.trim()}>
+            {isLoading ? 'Searching' : 'Search'}
+          </Button>
+        </form>
       </div>
 
-      <form onSubmit={handleSearch} className="flex gap-4">
-        <Input
-          type="text"
-          placeholder="Enter book title or author..."
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="flex-1"
-        />
-        <Button type="submit" disabled={isLoading || !query.trim()}>
-          {isLoading ? 'Searching...' : 'Search'}
-        </Button>
-      </form>
-
       {searchState === 'searching' && (
-        <div className="text-center py-12">
-          <p className="text-foreground-muted">Searching Readarr...</p>
+        <div className="rounded-xl border border-border bg-background-card/50 px-6 py-8">
+          <p className="text-sm text-foreground-muted">Searching catalog</p>
         </div>
       )}
 
       {searchState === 'loading-details' && (
-        <div className="text-center py-12">
-          <p className="text-foreground-muted animate-pulse">Pulling in publishers and descriptions...</p>
+        <div className="rounded-xl border border-border bg-background-card/50 px-6 py-8">
+          <p className="text-sm text-foreground-muted">Loading edition details</p>
         </div>
       )}
 
       {searchState === 'error' && (
-        <div className="text-center py-12">
-          <p className="text-red-500">Something went wrong while searching. Please try again.</p>
+        <div className="rounded-xl border border-accent-red/30 bg-accent-red/10 px-6 py-8">
+          <p className="text-sm text-accent-red">Search failed — try again in a moment</p>
         </div>
       )}
 
       {isComplete && (
-        <div>
-          <p className="text-sm text-foreground-muted mb-4">
-            Found {books.length} {books.length === 1 ? 'book' : 'books'}
-          </p>
+        <section>
+          <div className="flex items-baseline justify-between gap-4 border-b border-border pb-3 mb-6">
+            <h2 className="font-serif text-xl md:text-2xl font-normal text-foreground">
+              Search results
+            </h2>
+            <span className="font-mono text-xs text-foreground-muted tabular-nums">
+              {books.length} {books.length === 1 ? 'book' : 'books'}
+            </span>
+          </div>
           <BookGrid
             books={books}
-            emptyMessage="No books found. Try a different search term."
+            emptyMessage="No matching books found — try another title or author"
           />
-        </div>
+        </section>
       )}
 
       {searchState === 'idle' && (
-        <div className="text-center py-12">
-          <p className="text-foreground-muted">
-            Enter a search term to find books
+        <div className="rounded-xl border border-border bg-background-card/50 px-6 py-8">
+          <p className="text-sm text-foreground-muted">
+            Enter a title, author, or ISBN above to search the catalog
           </p>
         </div>
       )}

@@ -4,6 +4,7 @@ import { logToClient } from "@/lib/utils/client-logger"
 import { useEffect, useState, useRef, memo } from 'react'
 import Link from 'next/link'
 import { formatDistanceToNow } from 'date-fns'
+import { Bell, BellOff } from 'lucide-react'
 
 interface Notification {
   id: number
@@ -108,42 +109,29 @@ export const NotificationBell = memo(function NotificationBell() {
     <div className="relative" ref={dropdownRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="relative p-2 text-foreground-muted hover:text-foreground transition-colors"
+        className="relative h-9 w-9 inline-flex items-center justify-center rounded-lg text-foreground-secondary hover:text-foreground hover:bg-background-hover transition-colors duration-150 ease-unslop"
         aria-label="Notifications"
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={1.5}
-          stroke="currentColor"
-          className="w-6 h-6"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0"
-          />
-        </svg>
+        <Bell size={18} strokeWidth={1.5} />
         {unreadCount > 0 && (
-          <span className="absolute top-0 right-0 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs text-white font-medium">
+          <span className="absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 inline-flex items-center justify-center rounded bg-primary text-primary-foreground font-mono text-[11px] font-medium tabular-nums leading-none">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-background-card border border-border rounded-lg shadow-xl z-50 max-h-[32rem] overflow-hidden flex flex-col">
+        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-background-card border border-border rounded-xl shadow-2xl z-50 max-h-[28rem] overflow-hidden flex flex-col">
           {/* Header */}
-          <div className="p-4 border-b border-border flex items-center justify-between">
-            <h3 className="font-semibold text-foreground">Notifications</h3>
+          <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+            <h3 className="text-sm font-medium text-foreground">Notifications</h3>
             {unreadCount > 0 && (
               <button
                 onClick={markAllAsRead}
                 disabled={loading}
-                className="text-sm text-primary hover:underline"
+                className="text-xs text-primary hover:text-primary-hover transition-colors"
               >
-                {loading ? 'Marking...' : 'Mark all as read'}
+                {loading ? 'Marking' : 'Mark all read'}
               </button>
             )}
           </div>
@@ -151,38 +139,25 @@ export const NotificationBell = memo(function NotificationBell() {
           {/* Notification List */}
           <div className="overflow-y-auto flex-1">
             {recentNotifications.length === 0 ? (
-              <div className="p-8 text-center text-foreground-muted">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth={1.5}
-                  stroke="currentColor"
-                  className="w-12 h-12 mx-auto mb-3 opacity-50"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M9.143 17.082a24.248 24.248 0 003.844.148m-3.844-.148a23.856 23.856 0 01-5.455-1.31 8.964 8.964 0 002.3-5.542m3.155 6.852a3 3 0 005.667 1.97m1.965-2.277L21 21m-4.225-4.225a23.81 23.81 0 003.536-1.003A8.967 8.967 0 0118 9.75V9A6 6 0 006.53 6.53m10.245 10.245L6.53 6.53M3 3l3.53 3.53"
-                  />
-                </svg>
-                <p>No notifications</p>
+              <div className="py-10 px-6 text-center text-foreground-muted">
+                <BellOff size={20} strokeWidth={1.5} className="mx-auto mb-2 text-foreground-muted" />
+                <p className="text-sm">No notifications</p>
               </div>
             ) : (
               recentNotifications.map((notification) => {
                 const content = (
                   <div className="flex items-start gap-3">
                     {!notification.isRead && (
-                      <div className="w-2 h-2 mt-2 rounded-full bg-primary flex-shrink-0" />
+                      <div className="w-1.5 h-1.5 mt-2 rounded-full bg-primary shrink-0" />
                     )}
                     <div className="flex-1 min-w-0">
                       <h4 className="font-medium text-foreground text-sm">
                         {notification.title}
                       </h4>
-                      <p className="text-sm text-foreground-muted mt-1 line-clamp-2">
+                      <p className="text-xs text-foreground-secondary mt-1 line-clamp-2">
                         {notification.message}
                       </p>
-                      <p className="text-xs text-foreground-muted mt-2">
+                      <p className="font-mono text-[11px] text-foreground-muted mt-2">
                         {formatDistanceToNow(new Date(notification.createdAt), {
                           addSuffix: true,
                         })}
@@ -191,8 +166,8 @@ export const NotificationBell = memo(function NotificationBell() {
                   </div>
                 )
 
-                const className = `block p-4 border-b border-border hover:bg-background-hover transition-colors cursor-pointer ${
-                  !notification.isRead ? 'bg-background-hover' : ''
+                const className = `block px-4 py-3 border-b border-border last:border-b-0 hover:bg-background-hover transition-colors duration-150 cursor-pointer ${
+                  !notification.isRead ? 'bg-background-hover/60' : ''
                 }`
 
                 return notification.link ? (
