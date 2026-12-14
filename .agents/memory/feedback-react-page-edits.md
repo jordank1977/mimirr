@@ -24,4 +24,4 @@ During Phase 7 implementation on `app/(main)/book/[id]/page.tsx`, targeting `ret
 * Use only verified Warm Literary tokens from `tailwind.config.ts` and `text-primary-foreground` on `bg-primary` fills.
 * Use explicit `> 0` numeric JSX guards and explicit `hover:bg-*` `twMerge` overrides on `buttonVariants()` customizations.
 
-Related: [[system-rules]], [[feedback-sandbox-verification]].
+Related: [[AGENTS.md]], [[feedback-sandbox-verification]].

@@ -53,3 +53,18 @@ coverage
 Dockerfile
 docker-compose.yml
 .dockerignore
+
+# Logs & Local Databases
+logs/
+config/logs/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.key
+
+# Agent Governance & Ephemeral Scratch
+.agents/
+.agents-dev/
+AGENTS.md
+agent-scratch.*

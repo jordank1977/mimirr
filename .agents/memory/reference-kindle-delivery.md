@@ -48,4 +48,4 @@ Provides exact thresholds, error codes, and security invariants so future change
 **How to apply:**
 Reference this file before modifying `lib/services/kindle/`, `KindleService`, `Dockerfile` Python venv setup, or `RequestService`/`SyncService` delivery sweeps.
 
-Related: [[reference-bookshelf-api]], [[reference-logging-architecture]], [[system-rules]].
+Related: [[reference-bookshelf-api]], [[reference-logging-architecture]], [[AGENTS.md]].

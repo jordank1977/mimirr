@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: 'Discover and request books for your personal library through Bookshelf',
     start_url: '/',
     display: 'standalone',
-    background_color: '#0a0a0a',
-    theme_color: '#0a0a0a',
+    background_color: '#161513',
+    theme_color: '#161513',
     orientation: 'portrait-primary',
     icons: [
       {

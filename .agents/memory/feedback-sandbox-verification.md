@@ -20,4 +20,4 @@ Without this, an agent may misdiagnose a sandbox artifact as a code regression a
 * Run `npm run build` with `BypassSandbox: true` directly (it includes Next's lint + type validation step). Do not run standalone `npm run lint` sandboxed; if it starts "Installing dependencies", kill it immediately and confirm `git status` shows no `package.json` / lockfile changes.
 * The `⚠ Failed to copy traced files ... (main)/page_client-reference-manifest.js` ENOENT warning during standalone trace collection is non-fatal (build exits 0).
 
-Related: [[feedback-git-safety]], [[system-rules]].
+Related: [[feedback-git-safety]], [[AGENTS.md]].

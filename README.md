@@ -1,4 +1,4 @@
-# 📚 Mimirr
+# Mimirr
 
 **A clean, user-friendly book request application for [Bookshelf](https://github.com/pennydreadful/Bookshelf).**
 

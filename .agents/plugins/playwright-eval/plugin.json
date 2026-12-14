@@ -1,0 +1,6 @@
+{
+  "name": "playwright-eval-mimirr",
+  "displayName": "Playwright Headless Evaluator",
+  "version": "1.0.0",
+  "description": "Headless Chromium Playwright MCP evaluator for live DOM, Canvas, and console verification."
+}

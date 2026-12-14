@@ -7,7 +7,6 @@ trigger: always_on
 Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Never store raw facts in this index.
 
 ## Start of Session & Governance
-- [system-rules.md](./system-rules.md) — ⚠ Safety non-negotiables: guarded git, protected files, sensor integrity, user approval
 - [feedback-git-safety.md](../memory/feedback-git-safety.md) — ⚠ Read-only git permitted, commits manual in IDE, scratch in .agents-dev/scripts/
 - [feedback-sandbox-verification.md](../memory/feedback-sandbox-verification.md) — ⚠ next build/lint break in sandbox; tsc sandboxed, build w/ bypass
 - [feedback-react-page-edits.md](../memory/feedback-react-page-edits.md) — ⚠ React return targets, numeric 0 JSX, twMerge & Warm Literary traps
@@ -24,7 +23,6 @@ Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Ne
 - [feedback-drizzle-sqlite-push.md](../memory/feedback-drizzle-sqlite-push.md) — ⚠ Never use drizzle-kit push; run verify-schema-migrations.ts
 
 ## API & Security
-- [system-rules.md](./system-rules.md) — ⭐ requireAdmin wrapper, ~8s AbortController timeout, no plaintext credentials
 
 ## Logging & Telemetry
 - [reference-logging-architecture.md](../memory/reference-logging-architecture.md) — ⭐ Pino singleton, reqId, pino-roll v4, secret redaction

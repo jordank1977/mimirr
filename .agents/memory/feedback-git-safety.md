@@ -16,4 +16,4 @@ Git branching, staging, committing, and remote syncing are strictly managed by t
 * Do not leave temporary scripts, logs, or diagnostic markdown files scattered in the repo.
 * Temporary test scripts MUST exclusively live in and overwrite `.agents-dev/scripts/scratch.ts` or `agent-scratch.ts` (repo root, ensuring root test scripts are cleaned up after execution).
 
-Related: [[system-rules]], [[wrapup]].
+Related: [[AGENTS.md]], [[wrapup]].

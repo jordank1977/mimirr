@@ -21,4 +21,4 @@ Automated container startups must never run interactive/heuristic `drizzle-kit p
 - Also invoke any new idempotent upgrade function from `instrumentation.ts` (`register()`) so local `npm run dev` databases upgrade automatically alongside Docker container startup (`lib/db/migrate-startup.ts`).
 - Preserve Bookshelf/Readarr (`rreading-glasses`) as the authoritative source of truth for library book state, IDs, quality profiles, and metadata; Mimirr's SQLite stores only Mimirr-owned user/request attribution and settings.
 
-Related: [[reference-bookshelf-api]], [[reference-kindle-delivery]], [[system-rules]].
+Related: [[reference-bookshelf-api]], [[reference-kindle-delivery]], [[AGENTS.md]].

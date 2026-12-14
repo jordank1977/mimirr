@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import Image from 'next/image'
+import { BookOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -56,15 +56,9 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-background px-4">
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-1 px-6 sm:px-8">
-          <div className="flex items-center justify-center gap-3">
-            <Image
-              src="/icon-192.png"
-              alt="Mimirr"
-              width={48}
-              height={48}
-              className="rounded-lg"
-            />
-            <CardTitle className="text-2xl sm:text-3xl font-bold">
+          <div className="flex items-center justify-center gap-2.5">
+            <BookOpen size={24} strokeWidth={1.5} className="text-primary shrink-0" />
+            <CardTitle className="font-serif text-2xl sm:text-3xl font-medium tracking-[-0.01em] text-foreground">
               Mimirr
             </CardTitle>
           </div>

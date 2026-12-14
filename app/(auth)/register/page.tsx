@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { BookOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -57,9 +58,12 @@ export default function RegisterPage() {
     <div className="min-h-screen flex items-center justify-center bg-background px-4">
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-1 px-6 sm:px-8">
-          <CardTitle className="text-2xl sm:text-3xl font-bold text-center">
-            📚 Mimirr
-          </CardTitle>
+          <div className="flex items-center justify-center gap-2.5">
+            <BookOpen size={24} strokeWidth={1.5} className="text-primary shrink-0" />
+            <CardTitle className="font-serif text-2xl sm:text-3xl font-medium tracking-[-0.01em] text-foreground">
+              Mimirr
+            </CardTitle>
+          </div>
           <CardDescription className="text-center">
             Create a new account
           </CardDescription>
