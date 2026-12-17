@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { KINDLE_EMAIL_REGEX } from '@/lib/utils/validation'
 
 interface User {
   id: number
@@ -14,9 +15,20 @@ interface User {
   displayName: string | null
   role: 'admin' | 'user'
   autoApprove: boolean
+  kindleEmail: string | null
+  autoSendToKindle: boolean
   createdAt: Date
   lastLoginAt: Date | null
 }
+
+interface KindleEditorState {
+  userId: number
+  kindleEmail: string
+  autoSendToKindle: boolean
+  error: string | null
+}
+
+const KINDLE_EMAIL_ERROR = 'Must be a valid @kindle.com or @free.kindle.com address'
 
 interface UserStats {
   total: number
@@ -36,6 +48,7 @@ export default function UsersManagementPage() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
+  const [kindleEditor, setKindleEditor] = useState<KindleEditorState | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<{
     show: boolean
     id: number | null
@@ -54,6 +67,8 @@ export default function UsersManagementPage() {
     displayName: '',
     role: 'user' as 'admin' | 'user',
     autoApprove: false,
+    kindleEmail: '',
+    autoSendToKindle: false,
   })
 
   useEffect(() => {
@@ -77,11 +92,21 @@ export default function UsersManagementPage() {
     e.preventDefault()
     setActionError(null)
 
+    const kindleEmail = formData.kindleEmail.trim()
+    if (kindleEmail !== '' && !KINDLE_EMAIL_REGEX.test(kindleEmail)) {
+      setActionError(KINDLE_EMAIL_ERROR)
+      return
+    }
+
     try {
       const response = await fetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          ...formData,
+          kindleEmail,
+          autoSendToKindle: kindleEmail !== '' && formData.autoSendToKindle,
+        }),
       })
 
       if (!response.ok) {
@@ -99,6 +124,8 @@ export default function UsersManagementPage() {
         displayName: '',
         role: 'user',
         autoApprove: false,
+        kindleEmail: '',
+        autoSendToKindle: false,
       })
       await fetchUsers()
     } catch (error) {
@@ -107,7 +134,7 @@ export default function UsersManagementPage() {
     }
   }
 
-  async function handleUpdateUser(userId: number, updates: Partial<User>) {
+  async function handleUpdateUser(userId: number, updates: Partial<User>): Promise<boolean> {
     setActionError(null)
     setUpdatingUserId(userId)
     try {
@@ -121,14 +148,16 @@ export default function UsersManagementPage() {
         const error = await response.json()
         setActionError(error.error || 'Failed to update user')
         logToClient('error', 'Failed to update user:', { error: error.error instanceof Error ? error.error.message : error.error })
-        return
+        return false
       }
 
       setEditingUser(null)
       await fetchUsers()
+      return true
     } catch (error) {
       setActionError('Failed to update user')
       logToClient('error', 'Failed to update user:', { error: error instanceof Error ? error.message : error })
+      return false
     } finally {
       setUpdatingUserId(null)
     }
@@ -168,6 +197,34 @@ export default function UsersManagementPage() {
 
   async function handleToggleAutoApprove(userId: number, currentAutoApprove: boolean) {
     await handleUpdateUser(userId, { autoApprove: !currentAutoApprove })
+  }
+
+  function openKindleEditor(user: User) {
+    setKindleEditor({
+      userId: user.id,
+      kindleEmail: user.kindleEmail ?? '',
+      autoSendToKindle: Boolean(user.kindleEmail) && user.autoSendToKindle,
+      error: null,
+    })
+  }
+
+  async function handleSaveKindle(e: React.FormEvent) {
+    e.preventDefault()
+    if (!kindleEditor) return
+
+    const kindleEmail = kindleEditor.kindleEmail.trim()
+    if (kindleEmail !== '' && !KINDLE_EMAIL_REGEX.test(kindleEmail)) {
+      setKindleEditor({ ...kindleEditor, error: KINDLE_EMAIL_ERROR })
+      return
+    }
+
+    const saved = await handleUpdateUser(kindleEditor.userId, {
+      kindleEmail,
+      autoSendToKindle: kindleEmail !== '' && kindleEditor.autoSendToKindle,
+    })
+    if (saved) {
+      setKindleEditor(null)
+    }
   }
 
   if (loading) {
@@ -306,6 +363,38 @@ export default function UsersManagementPage() {
                   </span>
                 </label>
               </div>
+              <div>
+                <label htmlFor="create-kindle-email" className="block text-sm font-medium mb-1">
+                  Kindle Email
+                </label>
+                <Input
+                  id="create-kindle-email"
+                  type="email"
+                  value={formData.kindleEmail}
+                  onChange={(e) =>
+                    setFormData({ ...formData, kindleEmail: e.target.value })
+                  }
+                  placeholder="name@kindle.com (optional)"
+                />
+              </div>
+              <div className="flex items-start gap-2.5 pt-1">
+                <input
+                  id="create-auto-send-kindle"
+                  type="checkbox"
+                  checked={formData.kindleEmail.trim() !== '' && formData.autoSendToKindle}
+                  disabled={formData.kindleEmail.trim() === ''}
+                  onChange={(e) =>
+                    setFormData({ ...formData, autoSendToKindle: e.target.checked })
+                  }
+                  className="mt-1 h-4 w-4 rounded border-border accent-primary disabled:opacity-50"
+                />
+                <label htmlFor="create-auto-send-kindle" className="text-sm">
+                  <span className="font-medium block">Auto-send to Kindle</span>
+                  <span className="text-foreground-muted">
+                    Email each fulfilled eBook request to this Kindle address. Requires a Kindle email.
+                  </span>
+                </label>
+              </div>
               <div className="flex gap-2 pt-2">
                 <Button type="submit">Create User</Button>
                 <Button
@@ -349,10 +438,20 @@ export default function UsersManagementPage() {
                           Auto-Approve
                         </span>
                       )}
+                      {user.autoSendToKindle && user.kindleEmail && (
+                        <span className="text-xs px-2 py-1 rounded-full font-medium bg-primary/15 text-primary border border-primary/30">
+                          Auto-Send to Kindle
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm text-foreground-muted mt-1">
                       {user.email}
                     </p>
+                    {user.kindleEmail && (
+                      <p className="text-sm text-foreground-muted">
+                        Kindle: {user.kindleEmail}
+                      </p>
+                    )}
                     {user.displayName && (
                       <p className="text-sm text-foreground-muted">
                         Display: {user.displayName}
@@ -383,6 +482,18 @@ export default function UsersManagementPage() {
                         variant="outline"
                         size="sm"
                         disabled={updatingUserId === user.id}
+                        onClick={() =>
+                          kindleEditor?.userId === user.id
+                            ? setKindleEditor(null)
+                            : openKindleEditor(user)
+                        }
+                      >
+                        Kindle
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={updatingUserId === user.id}
                         onClick={() => handleToggleRole(user.id, user.role)}
                       >
                         {user.role === 'admin' ? 'Make User' : 'Make Admin'}
@@ -399,6 +510,73 @@ export default function UsersManagementPage() {
                     </div>
                   )}
                 </div>
+                {kindleEditor?.userId === user.id && (
+                  <form
+                    onSubmit={handleSaveKindle}
+                    className="mt-4 space-y-3 border-t border-border pt-4"
+                  >
+                    <div>
+                      <label
+                        htmlFor={`kindle-email-${user.id}`}
+                        className="block text-sm font-medium mb-1"
+                      >
+                        Kindle Email
+                      </label>
+                      <Input
+                        id={`kindle-email-${user.id}`}
+                        type="email"
+                        value={kindleEditor.kindleEmail}
+                        onChange={(e) =>
+                          setKindleEditor({
+                            ...kindleEditor,
+                            kindleEmail: e.target.value,
+                            error: null,
+                          })
+                        }
+                        placeholder="name@kindle.com (leave blank to remove)"
+                      />
+                      {kindleEditor.error && (
+                        <p className="mt-1 text-sm text-red-600 dark:text-red-400">
+                          {kindleEditor.error}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-start gap-2.5">
+                      <input
+                        id={`kindle-auto-send-${user.id}`}
+                        type="checkbox"
+                        checked={kindleEditor.kindleEmail.trim() !== '' && kindleEditor.autoSendToKindle}
+                        disabled={kindleEditor.kindleEmail.trim() === ''}
+                        onChange={(e) =>
+                          setKindleEditor({
+                            ...kindleEditor,
+                            autoSendToKindle: e.target.checked,
+                          })
+                        }
+                        className="mt-1 h-4 w-4 rounded border-border accent-primary disabled:opacity-50"
+                      />
+                      <label htmlFor={`kindle-auto-send-${user.id}`} className="text-sm">
+                        <span className="font-medium block">Auto-send to Kindle</span>
+                        <span className="text-foreground-muted">
+                          The sender address must be on this person&apos;s Amazon Approved Personal Document E-mail List.
+                        </span>
+                      </label>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button type="submit" size="sm" disabled={updatingUserId === user.id}>
+                        Save Kindle Settings
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setKindleEditor(null)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </form>
+                )}
               </CardContent>
             </Card>
           ))

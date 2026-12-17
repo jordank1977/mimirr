@@ -4,7 +4,8 @@ import { requireAuth, AuthError, handleAuthError } from '@/lib/middleware/auth.m
 import { db, users } from '@/lib/db'
 import { eq, and, or } from 'drizzle-orm'
 import { hashPassword, verifyPassword } from '@/lib/utils/crypto'
-import { kindleEmailSchema } from '@/lib/utils/validation'
+import { kindleEmailInputSchema } from '@/lib/utils/validation'
+import { resolveKindleUserSettings } from '@/lib/utils/kindle-user-settings'
 import { logger } from '@/lib/utils/logger'
 import { z } from 'zod'
 
@@ -15,7 +16,7 @@ const updateProfileSchema = z.object({
   email: z.string().email().optional(),
   currentPassword: z.string().optional(),
   newPassword: z.string().min(6).max(100).optional(),
-  kindleEmail: z.union([kindleEmailSchema, z.literal(''), z.null()]).optional(),
+  kindleEmail: kindleEmailInputSchema.optional(),
   autoSendToKindle: z.boolean().optional(),
 })
 
@@ -122,18 +123,10 @@ async function patchHandler(request: NextRequest) {
 
     const nextUsername = username ?? currentUser.username
     const nextEmail = email ?? currentUser.email
-    const nextKindleEmail =
-      kindleEmail !== undefined
-        ? kindleEmail === '' || kindleEmail === null
-          ? null
-          : kindleEmail
-        : (currentUser.kindleEmail ?? null)
-    const nextAutoSendToKindle =
-      nextKindleEmail === null
-        ? false
-        : autoSendToKindle !== undefined
-          ? autoSendToKindle
-          : Boolean(currentUser.autoSendToKindle)
+    const {
+      kindleEmail: nextKindleEmail,
+      autoSendToKindle: nextAutoSendToKindle,
+    } = resolveKindleUserSettings({ kindleEmail, autoSendToKindle }, currentUser)
 
     // Update user
     await db
