@@ -37,6 +37,9 @@ export const kindleEmailSchema = z
   .toLowerCase()
   .regex(KINDLE_EMAIL_REGEX, 'Must be a valid @kindle.com or @free.kindle.com address')
 
+// A Kindle address in a user update: '' or null clears it.
+export const kindleEmailInputSchema = z.union([kindleEmailSchema, z.literal(''), z.null()])
+
 // Request schemas
 export const createRequestSchema = z.object({
   bookId: z.string().min(1, 'Book ID is required'),
@@ -132,6 +135,8 @@ export const createUserSchema = z.object({
   displayName: z.string().max(100).optional(),
   role: z.enum(['admin', 'user']).default('user'),
   autoApprove: z.boolean().optional(),
+  kindleEmail: kindleEmailInputSchema.optional(),
+  autoSendToKindle: z.boolean().optional(),
 })
 
 export const updateUserSchema = z.object({
@@ -140,6 +145,8 @@ export const updateUserSchema = z.object({
   password: z.string().min(6).max(100).optional(),
   role: z.enum(['admin', 'user']).optional(),
   autoApprove: z.boolean().optional(),
+  kindleEmail: kindleEmailInputSchema.optional(),
+  autoSendToKindle: z.boolean().optional(),
 })
 
 // Type exports
