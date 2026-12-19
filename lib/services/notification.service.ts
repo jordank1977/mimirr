@@ -1,6 +1,7 @@
 import { db, notificationSettings, notifications, users } from '@/lib/db'
 import { eq, desc, and } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
+import { htmlToPlainText } from '@/lib/utils/rich-text'
 import type { NewNotification } from '@/lib/db/schema'
 
 export type NotificationType =
@@ -156,9 +157,10 @@ export class NotificationService {
       const color = this.getNotificationColor(type)
 
       // Truncate description if too long (Discord limit is 4096, we'll use 300 for readability)
-      const truncatedDescription = bookDescription.length > 300
-        ? bookDescription.substring(0, 297) + '...'
-        : bookDescription
+      const plainDescription = htmlToPlainText(bookDescription)
+      const truncatedDescription = plainDescription.length > 300
+        ? plainDescription.substring(0, 297) + '...'
+        : plainDescription
 
       const embed: DiscordEmbed = {
         title: `${notificationTitle}`,
