@@ -1,6 +1,7 @@
 import Image from 'next/image'
 import { Star } from 'lucide-react'
 import type { Author } from '@/types/bookinfo'
+import { htmlToPlainText } from '@/lib/utils/rich-text'
 
 interface AuthorCardProps {
   author: Author
@@ -34,7 +35,7 @@ export function AuthorCard({ author }: AuthorCardProps) {
 
         {author.description ? (
           <p className="mt-1 text-xs text-foreground-secondary line-clamp-2">
-            {author.description}
+            {htmlToPlainText(author.description)}
           </p>
         ) : author.genres && author.genres.length > 0 ? (
           <p className="mt-1 text-xs text-foreground-muted truncate">

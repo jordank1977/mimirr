@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Image from 'next/image'
 import { BookOpen, Star } from 'lucide-react'
+import { RichText } from '@/components/ui/rich-text'
 import type { Book } from '@/types/bookinfo'
 import { formatCoverImageUrl } from '@/lib/utils/format-cover-image'
 
@@ -150,9 +151,10 @@ export function BookDetails({ book }: BookDetailsProps) {
         {book.description && (
           <div className="space-y-2.5">
             <h2 className="font-serif text-xl font-normal text-foreground">Description</h2>
-            <p className="text-sm md:text-base leading-relaxed text-foreground-secondary whitespace-pre-line max-w-3xl">
-              {book.description}
-            </p>
+            <RichText
+              text={book.description}
+              className="text-sm md:text-base leading-relaxed text-foreground-secondary max-w-3xl"
+            />
           </div>
         )}
 
