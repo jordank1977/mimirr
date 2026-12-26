@@ -71,6 +71,8 @@ services:
 ```
 
 > **Note:** `scripts/docker-entrypoint.sh` only `chown`s `/app/config` and never modifies permissions on mounted media volumes, so `:ro` mounts remain untouched.
+>
+> The entrypoint switches to `nextjs` with `gosu`, which rebuilds the group list from the container's `/etc/group`. To keep the `group_add` gids, the entrypoint first adds `nextjs` to each of them (creating a `hostgid<gid>` group if the image has none). Verify with `docker exec mimirr grep Groups /proc/1/status`, which should list your gid.
 
 Once running, open **Settings → Kindle** and configure **Bookshelf (eBooks) Path Prefix** (the path as seen inside Bookshelf) to map to **Mimirr Local Mount Path** (`/books`).
 

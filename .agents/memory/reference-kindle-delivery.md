@@ -39,7 +39,7 @@ All conversions and repairs run in memory or ephemeral `/tmp/mimirr-kindle-*` wo
 
 ## 3. Docker `:ro` Path-Jail & Security Invariants
 * **Path-Jail (`resolveJailedLocalBookPath` in `lib/services/kindle/kindle-config.ts`)**: Maps `bookshelfRemotePathPrefix` -> `mimirrLocalPathPrefix`, resolves `fs.promises.realpath()`, and asserts `resolvedTarget` stays strictly inside `jailRoot + path.sep` (rejects `..` and symlink escapes).
-* **Docker Runtime (`Dockerfile`, `docker-compose.yml`)**: Installs `mobi` into `/opt/mobi-venv` (`MOBI_UNPACK_BIN`) with `python3-minimal` in `runner`; mounts library `:ro` and documents `group_add: ["1000"]` for `nextjs` (`uid=1001`) read access.
+* **Docker Runtime (`Dockerfile`, `docker-compose.yml`)**: Installs `mobi` into `/opt/mobi-venv` (`MOBI_UNPACK_BIN`) with `python3-minimal` in `runner`; mounts library `:ro` and documents `group_add: ["1000"]` for `nextjs` (`uid=1001`) read access. `gosu nextjs` drops gids that exist only via `group_add`, so `scripts/docker-entrypoint.sh` first adds `nextjs` to every non-root gid in `id -G` (creating `hostgid<gid>` when missing). Check with `grep Groups /proc/1/status`.
 * **Security**: Open-relay prevention (`send-to-kindle` `.strict()` Zod schema, recipient always read from `users.kindleEmail`), `kindle_smtp_password` encrypted via `aes-256-gcm` (`lib/crypto.ts`) and masked as `hasPassword: boolean`, `smtpPassword`/`smtpPass` redacted in Pino (`lib/utils/logger.ts`), and 8s `AbortController` timeouts on Bookshelf/cover `fetch()` calls.
 
 **Why:**

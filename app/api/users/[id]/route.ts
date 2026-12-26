@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withLogging } from '@/lib/middleware/logging.middleware'
-import { requireAdmin, handleAuthError } from '@/lib/middleware/auth.middleware'
+import { requireAdmin, handleAuthError, AuthError } from '@/lib/middleware/auth.middleware'
 import { UserService } from '@/lib/services/user.service'
 import { updateUserSchema } from '@/lib/utils/validation'
+import { hasKindleUserSettingsUpdate } from '@/lib/utils/kindle-user-settings'
 import { logger } from '@/lib/utils/logger'
 
 export const dynamic = 'force-dynamic'
@@ -83,13 +84,22 @@ async function patchHandler(
 
     const user = await UserService.updateUser(userId, validationResult.data)
 
+    if (hasKindleUserSettingsUpdate(validationResult.data)) {
+      logger.info('Admin updated user Kindle settings', {
+        adminUserId: admin.userId,
+        userId,
+        hasKindleEmail: Boolean(user.kindleEmail),
+        autoSendToKindle: Boolean(user.autoSendToKindle),
+      })
+    }
+
     return NextResponse.json({ user })
   } catch (error) {
     if (error instanceof Error) {
       if (error.message.includes('not found')) {
         return NextResponse.json({ error: error.message }, { status: 404 })
       }
-      if (error.message.includes('Authentication')) {
+      if (error instanceof AuthError) {
         return handleAuthError(error)
       }
     }
@@ -148,7 +158,7 @@ async function deleteHandler(
       if (error.message.includes('last admin')) {
         return NextResponse.json({ error: error.message }, { status: 403 })
       }
-      if (error.message.includes('Authentication')) {
+      if (error instanceof AuthError) {
         return handleAuthError(error)
       }
     }

@@ -2,8 +2,13 @@ import { db, users, requests, settings, type User, type NewUser } from '@/lib/db
 import { eq, desc } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
 import { hashPassword } from '@/lib/utils/crypto'
+import {
+  hasKindleUserSettingsUpdate,
+  resolveKindleUserSettings,
+  type KindleUserSettingsInput,
+} from '@/lib/utils/kindle-user-settings'
 
-export interface CreateUserInput {
+export interface CreateUserInput extends KindleUserSettingsInput {
   username: string
   email: string
   password: string
@@ -12,7 +17,7 @@ export interface CreateUserInput {
   autoApprove?: boolean
 }
 
-export interface UpdateUserInput {
+export interface UpdateUserInput extends KindleUserSettingsInput {
   displayName?: string
   email?: string
   password?: string
@@ -35,6 +40,8 @@ export class UserService {
           avatar: users.avatar,
           role: users.role,
           autoApprove: users.autoApprove,
+          kindleEmail: users.kindleEmail,
+          autoSendToKindle: users.autoSendToKindle,
           createdAt: users.createdAt,
           updatedAt: users.updatedAt,
           lastLoginAt: users.lastLoginAt,
@@ -63,6 +70,8 @@ export class UserService {
           avatar: users.avatar,
           role: users.role,
           autoApprove: users.autoApprove,
+          kindleEmail: users.kindleEmail,
+          autoSendToKindle: users.autoSendToKindle,
           createdAt: users.createdAt,
           updatedAt: users.updatedAt,
           lastLoginAt: users.lastLoginAt,
@@ -107,6 +116,7 @@ export class UserService {
 
       // Hash password
       const passwordHash = await hashPassword(data.password)
+      const kindle = resolveKindleUserSettings(data, {})
 
       // Create user
       const newUser: NewUser = {
@@ -116,6 +126,8 @@ export class UserService {
         displayName: data.displayName || data.username,
         role: data.role || 'user',
         autoApprove: data.autoApprove ?? false,
+        kindleEmail: kindle.kindleEmail,
+        autoSendToKindle: kindle.autoSendToKindle,
         createdAt: new Date(),
         updatedAt: new Date(),
       }
@@ -161,6 +173,22 @@ export class UserService {
       }
       if (data.autoApprove !== undefined) {
         updateData.autoApprove = data.autoApprove
+      }
+      if (hasKindleUserSettingsUpdate(data)) {
+        const [current] = await db
+          .select({
+            kindleEmail: users.kindleEmail,
+            autoSendToKindle: users.autoSendToKindle,
+          })
+          .from(users)
+          .where(eq(users.id, userId))
+          .limit(1)
+        if (!current) {
+          throw new Error('User not found')
+        }
+        const kindle = resolveKindleUserSettings(data, current)
+        updateData.kindleEmail = kindle.kindleEmail
+        updateData.autoSendToKindle = kindle.autoSendToKindle
       }
 
       // If password is being updated, hash it

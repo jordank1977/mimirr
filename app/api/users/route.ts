@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withLogging } from '@/lib/middleware/logging.middleware'
-import { requireAdmin, handleAuthError } from '@/lib/middleware/auth.middleware'
+import { requireAdmin, handleAuthError, AuthError } from '@/lib/middleware/auth.middleware'
 import { UserService } from '@/lib/services/user.service'
 import { createUserSchema } from '@/lib/utils/validation'
 import { logger } from '@/lib/utils/logger'
@@ -49,7 +49,7 @@ async function postHandler(request: NextRequest) {
       if (error.message.includes('already exists')) {
         return NextResponse.json({ error: error.message }, { status: 409 })
       }
-      if (error.message.includes('Authentication')) {
+      if (error instanceof AuthError) {
         return handleAuthError(error)
       }
     }
