@@ -80,8 +80,8 @@ async function verifyFreshDatabaseParity(): Promise<void> {
     )
     assert.strictEqual(
       tables.rows.length,
-      11,
-      `Expected 11 tables on fresh DB, found ${tables.rows.length}`
+      13,
+      `Expected 13 tables on fresh DB, found ${tables.rows.length}`
     )
 
     await client.execute(
@@ -299,12 +299,96 @@ async function verifyAutoApproveUpgradeAndIdempotency(): Promise<void> {
   }
 }
 
+async function verifyUserNotificationsUpgradeAndIdempotency(): Promise<void> {
+  const client = createClient({ url: ':memory:' })
+  try {
+    // Bootstrap full schema, then rebuild pre-feature tables without notification columns
+    await runAllStartupMigrations(client, silentLogger)
+    await client.execute(`DROP TABLE push_subscriptions`)
+    await client.execute(`DROP TABLE user_notification_preferences`)
+    await client.execute(`DROP TABLE notification_settings`)
+    await client.execute(`CREATE TABLE notification_settings (
+      id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+      discord_enabled integer DEFAULT false NOT NULL,
+      discord_webhook_url text,
+      discord_bot_username text DEFAULT 'Mimirr',
+      discord_bot_avatar_url text,
+      notify_request_approved integer DEFAULT true NOT NULL,
+      notify_request_declined integer DEFAULT true NOT NULL,
+      notify_request_available integer DEFAULT true NOT NULL,
+      notify_request_submitted integer DEFAULT true NOT NULL,
+      notify_bookshelf_error integer DEFAULT true NOT NULL,
+      created_at integer DEFAULT (unixepoch()) NOT NULL,
+      updated_at integer DEFAULT (unixepoch()) NOT NULL
+    )`)
+    await client.execute(`ALTER TABLE requests DROP COLUMN notified_available_at`)
+    await client.execute(`ALTER TABLE requests DROP COLUMN ready_destination`)
+
+    await client.execute(
+      `INSERT INTO users (id, username, email, password_hash, role) VALUES (1, 'admin', 'admin@example.com', 'hash', 'admin'), (2, 'reader', 'reader@example.com', 'hash', 'user')`
+    )
+    await client.execute(
+      `INSERT INTO notification_settings (id, discord_enabled, discord_webhook_url) VALUES (1, 1, 'https://discord.example/webhook')`
+    )
+    await client.execute(
+      `INSERT INTO requests (user_id, book_id, quality_profile_id, status) VALUES (2, 'work:1', 1, 'available'), (2, 'work:2', 1, 'Available'), (2, 'work:3', 1, 'processing')`
+    )
+
+    await runAllStartupMigrations(client, silentLogger)
+
+    const settingsRow = await client.execute(
+      `SELECT discord_enabled, discord_webhook_url, push_enabled, email_enabled, public_url FROM notification_settings WHERE id = 1`
+    )
+    assert.strictEqual(settingsRow.rows.length, 1, 'Existing notification settings must be preserved')
+    assert.strictEqual(Number(settingsRow.rows[0].discord_enabled), 1)
+    assert.strictEqual(String(settingsRow.rows[0].discord_webhook_url), 'https://discord.example/webhook')
+    assert.strictEqual(Number(settingsRow.rows[0].push_enabled), 1, 'Web Push must default on')
+    assert.strictEqual(Number(settingsRow.rows[0].email_enabled), 0, 'Email Alerts must default off')
+    assert.strictEqual(settingsRow.rows[0].public_url, null)
+
+    const reqRows = await client.execute(
+      `SELECT book_id, notified_available_at FROM requests ORDER BY book_id`
+    )
+    assert.strictEqual(reqRows.rows.length, 3, 'Existing requests must be preserved')
+    assert.notStrictEqual(reqRows.rows[0].notified_available_at, null, 'Historical available request must be backfilled')
+    assert.notStrictEqual(reqRows.rows[1].notified_available_at, null, 'Historical Available request must be backfilled')
+    assert.strictEqual(reqRows.rows[2].notified_available_at, null, 'In-flight request must stay un-notified')
+
+    // Second run must not re-backfill newly available requests
+    await client.execute(`UPDATE requests SET status = 'available' WHERE book_id = 'work:3'`)
+    await runAllStartupMigrations(client, silentLogger)
+    const afterRerun = await client.execute(
+      `SELECT notified_available_at FROM requests WHERE book_id = 'work:3'`
+    )
+    assert.strictEqual(afterRerun.rows[0].notified_available_at, null, 'Re-runs must never backfill live requests')
+
+    // Cascade cleanup for push subscriptions and preferences
+    await client.execute(`PRAGMA foreign_keys = ON`)
+    await client.execute(
+      `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (2, 'https://push.example/abc', 'key', 'auth')`
+    )
+    await client.execute(`INSERT INTO user_notification_preferences (user_id) VALUES (2)`)
+    await client.execute(`DELETE FROM requests WHERE user_id = 2`)
+    await client.execute(`DELETE FROM users WHERE id = 2`)
+    const leftoverSubs = await client.execute(`SELECT count(*) AS n FROM push_subscriptions`)
+    const leftoverPrefs = await client.execute(`SELECT count(*) AS n FROM user_notification_preferences`)
+    assert.strictEqual(Number(leftoverSubs.rows[0].n), 0, 'Push subscriptions must cascade on user delete')
+    assert.strictEqual(Number(leftoverPrefs.rows[0].n), 0, 'Notification preferences must cascade on user delete')
+
+    await assertZeroDrizzleDiff(client, 'Check 5 (User notifications upgrade & idempotency)')
+    process.stdout.write('[Schema Sensor] PASS Check 5: User notifications upgrade, backfill & idempotency\n')
+  } finally {
+    client.close()
+  }
+}
+
 async function main(): Promise<void> {
   verifyStaticEntrypointAndIsolation()
   await verifyFreshDatabaseParity()
   await verifyLegacyBaseUpgrade()
   await verifyDualInstanceToKindleAndIdempotency()
   await verifyAutoApproveUpgradeAndIdempotency()
+  await verifyUserNotificationsUpgradeAndIdempotency()
   process.stdout.write('[Schema Sensor] ALL CHECKS PASSED\n')
 }
 

@@ -1,15 +1,16 @@
-import { db, notificationSettings, notifications, users } from '@/lib/db'
-import { eq, desc, and } from 'drizzle-orm'
+import { db, notificationSettings, notifications, userNotificationPreferences, users } from '@/lib/db'
+import { eq, desc, and, count } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
-import type { NewNotification } from '@/lib/db/schema'
+import type {
+  NewNotification,
+  NotificationSettings,
+  NotificationType,
+  UserNotificationPreferences,
+} from '@/lib/db/schema'
+import { sendPushToUser } from './push.service'
+import { sendEmailAlert } from './email-notification.service'
 
-export type NotificationType =
-  | 'request_approved'
-  | 'request_declined'
-  | 'request_available'
-  | 'request_submitted'
-  | 'bookshelf_error'
-  | 'request_error'
+export type { NotificationType }
 
 interface DiscordEmbed {
   title: string
@@ -26,6 +27,77 @@ interface DiscordWebhookPayload {
   username?: string
   avatar_url?: string
   embeds: DiscordEmbed[]
+}
+
+/** Reader alerts: fired only once a title is confirmed on its final destination. */
+export const READER_READY_TYPES: ReadonlySet<NotificationType> = new Set([
+  'kindle_ready',
+  'booklore_ready',
+  'audiobookshelf_ready',
+  'library_ready',
+])
+
+/** Admin request activity alerts. */
+const ADMIN_REQUEST_TYPES: ReadonlySet<NotificationType> = new Set([
+  'request_submitted',
+  'request_cancelled',
+])
+
+/** Admin failure alerts. */
+const ADMIN_ERROR_TYPES: ReadonlySet<NotificationType> = new Set([
+  'bookshelf_error',
+  'request_error',
+  'kindle_error',
+  'destination_unverified',
+])
+
+export interface UserNotificationRules {
+  inAppEnabled: boolean
+  pushEnabled: boolean
+  emailEnabled: boolean
+  notifyReady: boolean
+  notifyAdminRequests: boolean
+  notifyAdminErrors: boolean
+}
+
+export const DEFAULT_USER_NOTIFICATION_RULES: UserNotificationRules = {
+  inAppEnabled: true,
+  pushEnabled: true,
+  emailEnabled: false,
+  notifyReady: true,
+  notifyAdminRequests: true,
+  notifyAdminErrors: true,
+}
+
+export interface AlertInput {
+  type: NotificationType
+  title: string
+  message: string
+  /** Relative in-app path, e.g. `/requests`. */
+  link?: string
+  /** Push replacement tag so repeated alerts for one request collapse. */
+  tag?: string
+  /** Optional extra link for the email body, e.g. an Audiobookshelf item page. */
+  externalLink?: { url: string; label: string }
+}
+
+export interface AlertDeliveryResult {
+  skipped?: string
+  inApp: boolean
+  push: { sent: number; removed: number; failed: number; devices: number } | null
+  email: 'sent' | 'failed' | null
+}
+
+function toRules(row: UserNotificationPreferences | undefined): UserNotificationRules {
+  if (!row) return { ...DEFAULT_USER_NOTIFICATION_RULES }
+  return {
+    inAppEnabled: row.inAppEnabled,
+    pushEnabled: row.pushEnabled,
+    emailEnabled: row.emailEnabled,
+    notifyReady: row.notifyReady,
+    notifyAdminRequests: row.notifyAdminRequests,
+    notifyAdminErrors: row.notifyAdminErrors,
+  }
 }
 
 export class NotificationService {
@@ -60,11 +132,14 @@ export class NotificationService {
     notifyRequestAvailable?: boolean
     notifyRequestSubmitted?: boolean
     notifyBookshelfError?: boolean
+    pushEnabled?: boolean
+    emailEnabled?: boolean
+    publicUrl?: string | null
   }) {
     try {
       const settings = await this.getSettings()
-      
-      const updateData: any = {
+
+      const updateData: Partial<NotificationSettings> = {
         updatedAt: new Date(),
       }
 
@@ -95,6 +170,15 @@ export class NotificationService {
       if (typeof data.notifyBookshelfError === 'boolean') {
         updateData.notifyBookshelfError = data.notifyBookshelfError
       }
+      if (typeof data.pushEnabled === 'boolean') {
+        updateData.pushEnabled = data.pushEnabled
+      }
+      if (typeof data.emailEnabled === 'boolean') {
+        updateData.emailEnabled = data.emailEnabled
+      }
+      if (data.publicUrl !== undefined) {
+        updateData.publicUrl = data.publicUrl ? data.publicUrl.trim().replace(/\/+$/, '') : null
+      }
 
       if (!settings) {
         // Create settings if they don't exist
@@ -106,7 +190,7 @@ export class NotificationService {
             createdAt: new Date(),
           })
           .returning()
-        
+
         return result[0]
       }
 
@@ -241,7 +325,177 @@ export class NotificationService {
   }
 
   /**
-   * Send notification (both Discord and in-app)
+   * Read a user's notification rules (defaults when no row exists yet).
+   */
+  static async getUserRules(userId: number): Promise<UserNotificationRules> {
+    const rows = await db
+      .select()
+      .from(userNotificationPreferences)
+      .where(eq(userNotificationPreferences.userId, userId))
+      .limit(1)
+    return toRules(rows[0])
+  }
+
+  /**
+   * Upsert a user's notification rules. Only provided keys change.
+   */
+  static async updateUserRules(
+    userId: number,
+    patch: Partial<UserNotificationRules>
+  ): Promise<UserNotificationRules> {
+    const current = await this.getUserRules(userId)
+    const next: UserNotificationRules = { ...current }
+    for (const key of Object.keys(DEFAULT_USER_NOTIFICATION_RULES) as Array<keyof UserNotificationRules>) {
+      if (typeof patch[key] === 'boolean') {
+        next[key] = patch[key] as boolean
+      }
+    }
+
+    const now = new Date()
+    await db
+      .insert(userNotificationPreferences)
+      .values({ userId, ...next, createdAt: now, updatedAt: now })
+      .onConflictDoUpdate({
+        target: userNotificationPreferences.userId,
+        set: { ...next, updatedAt: now },
+      })
+
+    return next
+  }
+
+  /**
+   * Notification Dispatcher: deliver one alert to one user across the In-App Inbox,
+   * Web Push Engine, and Email Alert Sender according to global and per-user rules.
+   * Each channel fails independently and never throws to the caller.
+   */
+  static async deliverToUser(
+    userId: number,
+    alert: AlertInput,
+    options?: { force?: boolean }
+  ): Promise<AlertDeliveryResult> {
+    const result: AlertDeliveryResult = { inApp: false, push: null, email: null }
+
+    try {
+      const isReady = READER_READY_TYPES.has(alert.type)
+      const isAdminRequest = ADMIN_REQUEST_TYPES.has(alert.type)
+      const isAdminError = ADMIN_ERROR_TYPES.has(alert.type)
+      const isTest = alert.type === 'test'
+
+      if (!isReady && !isAdminRequest && !isAdminError && !isTest) {
+        return { ...result, skipped: 'discord-only event' }
+      }
+
+      const userRows = await db
+        .select({ email: users.email, role: users.role, username: users.username })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1)
+      const user = userRows[0]
+      if (!user || user.username === 'system_sync') {
+        return { ...result, skipped: 'no deliverable user' }
+      }
+      if ((isAdminRequest || isAdminError) && user.role !== 'admin') {
+        return { ...result, skipped: 'admin-only event' }
+      }
+
+      const rules = await this.getUserRules(userId)
+      if (!options?.force) {
+        if (isReady && !rules.notifyReady) return { ...result, skipped: 'ready alerts off' }
+        if (isAdminRequest && !rules.notifyAdminRequests) return { ...result, skipped: 'request alerts off' }
+        if (isAdminError && !rules.notifyAdminErrors) return { ...result, skipped: 'error alerts off' }
+      }
+
+      const globalSettings = await this.getSettings()
+      const pushAllowed = globalSettings?.pushEnabled !== false
+      const emailAllowed = Boolean(globalSettings?.emailEnabled)
+      const link = alert.link || '/requests'
+
+      if (rules.inAppEnabled || options?.force) {
+        try {
+          await this.createNotification(userId, alert.type, alert.title, alert.message, link)
+          result.inApp = true
+        } catch {
+          // Logged inside createNotification
+        }
+      }
+
+      const tasks: Array<Promise<void>> = []
+
+      if (pushAllowed && (rules.pushEnabled || options?.force)) {
+        tasks.push(
+          (async () => {
+            const badgeCount = await this.getUnreadCount(userId)
+            result.push = await sendPushToUser(userId, {
+              title: alert.title,
+              body: alert.message,
+              path: link,
+              type: alert.type,
+              tag: alert.tag,
+              badgeCount,
+            })
+          })().catch((error) => {
+            logger.error('Push channel failed', {
+              userId,
+              type: alert.type,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          })
+        )
+      }
+
+      if (emailAllowed && (rules.emailEnabled || options?.force) && user.email) {
+        tasks.push(
+          (async () => {
+            const publicUrl = globalSettings?.publicUrl?.replace(/\/+$/, '')
+            const emailLink = alert.externalLink
+              ? alert.externalLink
+              : publicUrl
+                ? { url: `${publicUrl}${link}`, label: 'Open Mimirr' }
+                : undefined
+            try {
+              await sendEmailAlert({
+                to: user.email,
+                subject: alert.title,
+                heading: alert.title,
+                body: alert.message,
+                link: emailLink,
+              })
+              result.email = 'sent'
+            } catch (error) {
+              result.email = 'failed'
+              logger.error('Email channel failed', {
+                userId,
+                type: alert.type,
+                error: error instanceof Error ? error.message : String(error),
+              })
+            }
+          })()
+        )
+      }
+
+      await Promise.all(tasks)
+      logger.info('Alert delivered', {
+        userId,
+        type: alert.type,
+        inApp: result.inApp,
+        pushSent: result.push?.sent ?? 0,
+        email: result.email,
+      })
+    } catch (error) {
+      logger.error('Notification dispatcher failed', {
+        userId,
+        type: alert.type,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+
+    return result
+  }
+
+  /**
+   * Request lifecycle notification: posts to the admin Discord webhook and routes
+   * admin-facing types to admin inboxes/devices. Reader alerts are sent exclusively
+   * by ReadyAlertService once a title is confirmed on its destination.
    */
   static async sendNotification(
     userId: number | number[], // Can be single user or array for admins
@@ -270,26 +524,17 @@ export class NotificationService {
         format
       )
 
-      // Create in-app notifications
       const userIds = Array.isArray(userId) ? userId : [userId]
-      logger.info('Creating in-app notifications', {
-        type,
-        title: notificationTitle,
-        userIds,
-        userCount: userIds.length
-      })
-
-      // For in-app notifications, use a simplified message
       const inAppMessage = `${bookTitle} - ${status}`
 
       for (const uid of userIds) {
-        await this.createNotification(uid, type, notificationTitle, inAppMessage, link)
+        await this.deliverToUser(uid, {
+          type,
+          title: notificationTitle,
+          message: inAppMessage,
+          link,
+        })
       }
-
-      logger.info('In-app notifications created successfully', {
-        type,
-        userCount: userIds.length
-      })
     } catch (error) {
       logger.error('Failed to send notification', { error: error instanceof Error ? error.message : error, userId, type })
     }
@@ -344,11 +589,11 @@ export class NotificationService {
   static async getUnreadCount(userId: number): Promise<number> {
     try {
       const result = await db
-        .select()
+        .select({ value: count() })
         .from(notifications)
         .where(and(eq(notifications.userId, userId), eq(notifications.isRead, false)))
 
-      return result.length
+      return Number(result[0]?.value ?? 0)
     } catch (error) {
       logger.error('Failed to get unread count', { error: error instanceof Error ? error.message : error, userId })
       return 0
@@ -430,12 +675,13 @@ export class NotificationService {
    */
   private static isNotificationTypeEnabled(
     type: NotificationType,
-    settings: any
+    settings: NotificationSettings
   ): boolean {
     switch (type) {
       case 'request_approved':
         return settings.notifyRequestApproved
       case 'request_declined':
+      case 'request_cancelled':
         return settings.notifyRequestDeclined
       case 'request_available':
         return settings.notifyRequestAvailable
@@ -443,6 +689,8 @@ export class NotificationService {
         return settings.notifyRequestSubmitted
       case 'bookshelf_error':
       case 'request_error':
+      case 'kindle_error':
+      case 'destination_unverified':
         return settings.notifyBookshelfError
       default:
         return false
@@ -457,14 +705,16 @@ export class NotificationService {
       case 'request_approved':
         return 0x22c55e // Green
       case 'request_declined':
+      case 'request_cancelled':
       case 'request_error':
+      case 'bookshelf_error':
+      case 'kindle_error':
+      case 'destination_unverified':
         return 0xef4444 // Red
       case 'request_available':
         return 0x3b82f6 // Blue
       case 'request_submitted':
         return 0xf59e0b // Amber
-      case 'bookshelf_error':
-        return 0xef4444 // Red
       default:
         return 0x8b5cf6 // Purple (default)
     }

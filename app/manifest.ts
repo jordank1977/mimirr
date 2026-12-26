@@ -2,10 +2,12 @@ import { MetadataRoute } from 'next'
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
+    id: '/',
     name: 'Mimirr - Book Discovery & Requests',
     short_name: 'Mimirr',
     description: 'Discover and request books for your personal library through Bookshelf',
     start_url: '/',
+    scope: '/',
     display: 'standalone',
     background_color: '#161513',
     theme_color: '#161513',
@@ -22,6 +24,12 @@ export default function manifest(): MetadataRoute.Manifest {
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any',
+      },
+      {
+        src: '/icon-maskable-512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'maskable',
       },
     ],
     categories: ['books', 'entertainment', 'utilities'],

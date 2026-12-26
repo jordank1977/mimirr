@@ -319,6 +319,87 @@ export class BookLoreService {
   }
 
   /**
+   * BookLore Verifier: list every book visible to the configured account in the
+   * configured library as { title, author } pairs for destination confirmation.
+   * Returns null when BookLore cannot be reached.
+   */
+  static async listLibraryBooks(
+    config: BookLoreConfig
+  ): Promise<Array<{ title: string; author: string }> | null> {
+    try {
+      const headers = await this.getAuthHeaders(config)
+      if (!headers) return null
+
+      const baseUrl = config.url.replace(/\/$/, '')
+      const controller = new AbortController()
+      const timeoutId = setTimeout(() => controller.abort(), 8000)
+      let response: Response
+      try {
+        response = await fetch(`${baseUrl}/api/v1/books`, { headers, signal: controller.signal })
+      } finally {
+        clearTimeout(timeoutId)
+      }
+
+      if (!response.ok) {
+        logger.warn('BookLore book list request failed', { status: response.status })
+        return null
+      }
+
+      const raw = (await response.json().catch(() => null)) as unknown
+      const list: unknown[] = Array.isArray(raw)
+        ? raw
+        : raw && typeof raw === 'object' && Array.isArray((raw as { content?: unknown[] }).content)
+          ? (raw as { content: unknown[] }).content
+          : []
+
+      const wantedLibraryId = String(config.libraryId).trim()
+      const books: Array<{ title: string; author: string }> = []
+
+      const asText = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue
+        const book = item as Record<string, unknown>
+        if (
+          book.libraryId !== undefined &&
+          book.libraryId !== null &&
+          wantedLibraryId &&
+          String(book.libraryId) !== wantedLibraryId
+        ) {
+          continue
+        }
+        const metadataRaw = book.metadata ?? book.bookMetadata
+        const metadata =
+          metadataRaw && typeof metadataRaw === 'object'
+            ? (metadataRaw as Record<string, unknown>)
+            : {}
+        const title = asText(metadata.title) || asText(book.title) || asText(book.fileName)
+        const rawAuthors = metadata.authors ?? book.authors
+        const author = Array.isArray(rawAuthors)
+          ? rawAuthors
+              .map((a: unknown) =>
+                typeof a === 'string'
+                  ? a
+                  : a && typeof a === 'object'
+                    ? asText((a as Record<string, unknown>).name)
+                    : ''
+              )
+              .filter(Boolean)
+              .join(', ')
+          : asText(rawAuthors)
+        if (title) books.push({ title, author })
+      }
+
+      return books
+    } catch (error) {
+      logger.warn('Failed to list BookLore books for destination verification', {
+        error: error instanceof Error ? error.message : error,
+      })
+      return null
+    }
+  }
+
+  /**
    * Get library status from BookLore
    */
   static async getLibraryStatus(config: BookLoreConfig): Promise<{ 

@@ -163,7 +163,7 @@ async function deleteHandler(
 
       await NotificationService.sendNotification(
         adminIds,
-        'request_declined',
+        'request_cancelled',
         'Book Request Cancelled',
         book.title,
         book.author || 'Unknown Author',

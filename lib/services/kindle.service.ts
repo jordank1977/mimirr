@@ -3,13 +3,12 @@ import os from 'os'
 import path from 'path'
 import { and, desc, eq, inArray, or } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import nodemailer from 'nodemailer'
-import type SMTPTransport from 'nodemailer/lib/smtp-transport'
 import { bookCache, db, libraryBooks, requests, users } from '@/lib/db'
 import { logger } from '@/lib/utils/logger'
 import { KINDLE_EMAIL_REGEX, type KindleSettingsInput } from '@/lib/utils/validation'
 import { BookshelfService } from './bookshelf.service'
 import { getInstanceConfig } from './bookshelf/instance-config'
+import { buildSmtpTransport, enqueuePacedSmtpTask } from './smtp-queue'
 import {
   buildCompliantEpubBuffer,
   KindlePipelineError,
@@ -26,7 +25,6 @@ import {
   type KindleConfig,
 } from './kindle/kindle-config'
 
-const SMTP_PACE_DELAY_MS = 4_000
 const COOLDOWN_MS = 60_000
 const MAX_DELIVERY_ATTEMPTS = 3
 const COVER_FETCH_TIMEOUT_MS = 8_000
@@ -38,8 +36,6 @@ interface KindleCooldownEntry {
 }
 
 const globalForKindle = globalThis as unknown as {
-  __mimirrKindleQueue?: Promise<void>
-  __mimirrKindleLastSendAt?: number
   __mimirrKindleCooldowns?: Map<string, KindleCooldownEntry>
   __mimirrKindleSweepRunning?: boolean
 }
@@ -88,34 +84,6 @@ function releaseCooldownLock(key: string, applyCooldown: boolean): void {
   } else {
     map.delete(key)
   }
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-function enqueuePacedSmtpTask<T>(task: () => Promise<T>): Promise<T> {
-  const prior = globalForKindle.__mimirrKindleQueue ?? Promise.resolve()
-  const nextRun = prior
-    .catch(() => undefined)
-    .then(async () => {
-      const lastSendAt = globalForKindle.__mimirrKindleLastSendAt ?? 0
-      const elapsed = Date.now() - lastSendAt
-      if (lastSendAt > 0 && elapsed < SMTP_PACE_DELAY_MS) {
-        await delay(SMTP_PACE_DELAY_MS - elapsed)
-      }
-      try {
-        return await task()
-      } finally {
-        globalForKindle.__mimirrKindleLastSendAt = Date.now()
-      }
-    })
-
-  globalForKindle.__mimirrKindleQueue = nextRun.then(
-    () => undefined,
-    () => undefined
-  )
-  return nextRun
 }
 
 async function createEphemeralKindleWorkspace(): Promise<string> {
@@ -180,35 +148,6 @@ function toSafeAsciiFilename(
 
   const stem = ascii || 'ebook'
   return `${stem}${ext}`
-}
-
-function buildSmtpTransport(config: {
-  smtpHost: string
-  smtpPort: number
-  smtpSecure: boolean
-  smtpUsername: string
-  smtpPassword: string
-}) {
-  const options: SMTPTransport.Options = {
-    host: config.smtpHost,
-    port: config.smtpPort,
-    secure: config.smtpSecure,
-    requireTLS: !config.smtpSecure,
-    auth: config.smtpUsername
-      ? {
-          user: config.smtpUsername,
-          pass: config.smtpPassword,
-        }
-      : undefined,
-    connectionTimeout: 10_000,
-    greetingTimeout: 10_000,
-    socketTimeout: 45_000,
-    tls: {
-      minVersion: 'TLSv1.2',
-      rejectUnauthorized: true,
-    },
-  }
-  return nodemailer.createTransport(options)
 }
 
 function isRetryableDeliveryError(err: unknown): boolean {
@@ -349,6 +288,35 @@ function getIdLookupVariants(bookId: string): string[] {
   return Array.from(new Set([trimmed, stripped, `work:${stripped}`].filter(Boolean)))
 }
 
+/**
+ * Admin-only alert for a permanently failed automatic Kindle delivery.
+ */
+async function notifyAdminsOfKindleFailure(params: {
+  requestId: number
+  username: string
+  bookTitle: string
+  error: string
+}): Promise<void> {
+  try {
+    const { NotificationService } = await import('./notification.service')
+    const adminIds = await NotificationService.getAdminUserIds()
+    for (const adminId of adminIds) {
+      await NotificationService.deliverToUser(adminId, {
+        type: 'kindle_error',
+        title: 'Kindle delivery failed',
+        message: `${params.bookTitle} could not be sent to ${params.username}'s Kindle: ${params.error}`,
+        link: '/requests/all',
+        tag: `request-${params.requestId}`,
+      })
+    }
+  } catch (error) {
+    logger.error('Failed to alert admins about Kindle delivery failure', {
+      requestId: params.requestId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
 export class KindleService {
   /**
    * Race-proof automated delivery sweep for all pending ebook requests that are Available.
@@ -446,6 +414,12 @@ export class KindleService {
             })
             .where(eq(requests.id, row.request.id))
           failed += 1
+          await notifyAdminsOfKindleFailure({
+            requestId: row.request.id,
+            username: row.username,
+            bookTitle: 'A requested eBook',
+            error: 'Missing valid @kindle.com address on the profile',
+          })
           continue
         }
 
@@ -510,6 +484,12 @@ export class KindleService {
             .where(eq(requests.id, row.request.id))
           if (nextAttempts >= MAX_DELIVERY_ATTEMPTS) {
             failed += 1
+            await notifyAdminsOfKindleFailure({
+              requestId: row.request.id,
+              username: row.username,
+              bookTitle: resolvedTitle,
+              error: 'Bookshelf book ID is not yet linked for this eBook',
+            })
           } else {
             retried += 1
           }
@@ -607,6 +587,12 @@ export class KindleService {
                 })
               } else {
                 failed += 1
+                await notifyAdminsOfKindleFailure({
+                  requestId: item.request.id,
+                  username: item.username,
+                  bookTitle: item.bookTitle,
+                  error: conciseError,
+                })
                 logger.error('Kindle pre-flight failed permanently', {
                   requestId: item.request.id,
                   bookshelfId,
@@ -669,6 +655,12 @@ export class KindleService {
                 })
               } else {
                 failed += 1
+                await notifyAdminsOfKindleFailure({
+                  requestId: item.request.id,
+                  username: item.username,
+                  bookTitle: item.bookTitle,
+                  error: conciseError,
+                })
                 logger.error('Kindle SMTP send failed permanently', {
                   requestId: item.request.id,
                   attempt: nextAttempts,
@@ -680,6 +672,16 @@ export class KindleService {
         } finally {
           await cleanupEphemeralWorkspace(tempWorkDir)
         }
+      }
+
+      if (sent > 0) {
+        import('./ready-alert.service')
+          .then(({ ReadyAlertService }) => ReadyAlertService.processReadyAlerts())
+          .catch((err) => {
+            logger.error('Destination-ready sweep failed after Kindle deliveries', {
+              error: err instanceof Error ? err.message : String(err),
+            })
+          })
       }
 
       return { processed, sent, retried, failed }
@@ -903,6 +905,8 @@ export class KindleService {
             kindleSentAt: new Date(),
             kindleError: null,
             kindleAttempts: (userReqRow.kindleAttempts ?? 0) + 1,
+            notifiedAvailableAt: new Date(),
+            readyDestination: 'kindle',
           })
           .where(eq(requests.id, userReqRow.id))
       }
@@ -914,6 +918,15 @@ export class KindleService {
         extension: artifact.finalExtension,
         sizeBytes: artifact.sizeBytes,
         repairsApplied: artifact.repairsApplied,
+      })
+
+      const { NotificationService } = await import('./notification.service')
+      await NotificationService.deliverToUser(params.userId, {
+        type: 'kindle_ready',
+        title: 'Ready on your Kindle',
+        message: `${bookTitle} is ready on your Kindle.`,
+        link: '/requests',
+        tag: userReqRow ? `request-${userReqRow.id}` : undefined,
       })
 
       return {

@@ -5,6 +5,7 @@ import { useEffect, useState, useRef, memo } from 'react'
 import Link from 'next/link'
 import { formatDistanceToNow } from 'date-fns'
 import { Bell, BellOff } from 'lucide-react'
+import { registerServiceWorker, setAppBadgeCount } from '@/lib/client/push'
 
 interface Notification {
   id: number
@@ -42,9 +43,19 @@ export const NotificationBell = memo(function NotificationBell() {
 
     document.addEventListener('visibilitychange', handleVisibilityChange)
 
+    // Keep the push service worker registered and refresh the inbox the moment a push arrives
+    void registerServiceWorker()
+    const handleWorkerMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'mimirr:notification') {
+        fetchNotifications()
+      }
+    }
+    navigator.serviceWorker?.addEventListener('message', handleWorkerMessage)
+
     return () => {
       clearInterval(interval)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
+      navigator.serviceWorker?.removeEventListener('message', handleWorkerMessage)
     }
   }, [])
 
@@ -67,8 +78,11 @@ export const NotificationBell = memo(function NotificationBell() {
       const response = await fetch('/api/notifications')
       if (response.ok) {
         const data = await response.json()
-        setNotifications(data.notifications || [])
-        setUnreadCount(data.notifications?.filter((n: Notification) => !n.isRead).length || 0)
+        const list: Notification[] = data.notifications || []
+        const unread = list.filter((n) => !n.isRead).length
+        setNotifications(list)
+        setUnreadCount(unread)
+        setAppBadgeCount(unread)
       }
     } catch (error) {
       logToClient('error', 'Failed to fetch notifications:', { error: error instanceof Error ? error.message : error })
@@ -190,6 +204,16 @@ export const NotificationBell = memo(function NotificationBell() {
                 )
               })
             )}
+          </div>
+
+          <div className="px-4 py-2.5 border-t border-border">
+            <Link
+              href="/settings/general#notifications"
+              onClick={() => setIsOpen(false)}
+              className="text-xs text-foreground-secondary hover:text-foreground transition-colors duration-150 ease-unslop"
+            >
+              Alert settings
+            </Link>
           </div>
         </div>
       )}

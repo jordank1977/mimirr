@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { AdminUserNotificationsPanel } from '@/components/settings/admin-user-notifications-panel'
 
 interface User {
   id: number
@@ -36,6 +37,7 @@ export default function UsersManagementPage() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
+  const [alertsUserId, setAlertsUserId] = useState<number | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<{
     show: boolean
     id: number | null
@@ -54,6 +56,7 @@ export default function UsersManagementPage() {
     displayName: '',
     role: 'user' as 'admin' | 'user',
     autoApprove: false,
+    emailAlerts: false,
   })
 
   useEffect(() => {
@@ -78,10 +81,11 @@ export default function UsersManagementPage() {
     setActionError(null)
 
     try {
+      const { emailAlerts, ...userPayload } = formData
       const response = await fetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(userPayload),
       })
 
       if (!response.ok) {
@@ -89,6 +93,21 @@ export default function UsersManagementPage() {
         setActionError(error.error || 'Failed to create user')
         logToClient('error', 'Failed to create user:', { error: error.error instanceof Error ? error.error.message : error.error })
         return
+      }
+
+      if (emailAlerts) {
+        const created = await response.json().catch(() => ({}))
+        const createdId: number | undefined = created.user?.id
+        if (createdId) {
+          const prefsResponse = await fetch(`/api/users/${createdId}/notifications`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ emailEnabled: true }),
+          })
+          if (!prefsResponse.ok) {
+            setActionError('User created, but email alerts could not be turned on. Open Alerts on the user to retry.')
+          }
+        }
       }
 
       setShowCreateForm(false)
@@ -99,6 +118,7 @@ export default function UsersManagementPage() {
         displayName: '',
         role: 'user',
         autoApprove: false,
+        emailAlerts: false,
       })
       await fetchUsers()
     } catch (error) {
@@ -306,6 +326,23 @@ export default function UsersManagementPage() {
                   </span>
                 </label>
               </div>
+              <div className="flex items-start gap-2.5">
+                <input
+                  id="create-email-alerts"
+                  type="checkbox"
+                  checked={formData.emailAlerts}
+                  onChange={(e) =>
+                    setFormData({ ...formData, emailAlerts: e.target.checked })
+                  }
+                  className="mt-1 h-4 w-4 rounded border-border accent-primary"
+                />
+                <label htmlFor="create-email-alerts" className="text-sm">
+                  <span className="font-medium block">Email alerts</span>
+                  <span className="text-foreground-muted">
+                    Email this user when a requested book is ready. Inbox alerts are always on by default.
+                  </span>
+                </label>
+              </div>
               <div className="flex gap-2 pt-2">
                 <Button type="submit">Create User</Button>
                 <Button
@@ -374,6 +411,16 @@ export default function UsersManagementPage() {
                       <Button
                         variant="outline"
                         size="sm"
+                        aria-expanded={alertsUserId === user.id}
+                        onClick={() =>
+                          setAlertsUserId(alertsUserId === user.id ? null : user.id)
+                        }
+                      >
+                        {alertsUserId === user.id ? 'Close alerts' : 'Alerts'}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         disabled={updatingUserId === user.id}
                         onClick={() => handleToggleAutoApprove(user.id, user.autoApprove)}
                       >
@@ -399,6 +446,9 @@ export default function UsersManagementPage() {
                     </div>
                   )}
                 </div>
+                {alertsUserId === user.id && user.username !== 'system_sync' && (
+                  <AdminUserNotificationsPanel userId={user.id} />
+                )}
               </CardContent>
             </Card>
           ))

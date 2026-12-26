@@ -7,7 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
 [![Drizzle ORM](https://img.shields.io/badge/Drizzle_ORM-0.30-purple?style=flat-square)](https://orm.drizzle.team/)
 
-## 🎯 What is Mimirr?
+## What is Mimirr?
 
 Mimirr is a self-hosted web application that gives your friends and family a beautiful, easy-to-use interface to discover books, check if they are already in your library, and request new ones. 
 
@@ -15,7 +15,7 @@ Mimirr provides a modern, book-focused experience that connects directly to your
 
 ---
 
-## ✨ Features
+## Features
 
 ### 1. Direct & Dual-Instance Bookshelf Integration
 Mimirr doesn't rely on fragile third-party websites to look up book covers or descriptions. All search queries and book data are pulled directly from your local Bookshelf API, meaning your search results are always accurate and perfectly matched to your setup. Admins can connect independent **Bookshelf (eBooks)** and **Bookshelf (Audiobooks)** instances while end users choose from a single unified Quality Profile dropdown.
@@ -32,9 +32,12 @@ Users can configure their personal `@kindle.com` or `@free.kindle.com` address t
 ### 5. Per-User Request Auto-Approval
 Administrators can toggle automatic book request approval per user (including admin accounts) from **Settings → Users**. All accounts default to manual approval until enabled, and auto-approved requests immediately enter the sequential Bookshelf approval queue upon submission.
 
+### 6. Ready alerts on every device
+Readers get one alert when a requested book is actually ready: after Mimirr sends it to their Kindle, after BookLore lists it, or after Audiobookshelf lists the audiobook. Alerts go to the in-app inbox, to push notifications on desktop browsers, Android, and iPhone or iPad Home Screen apps (iOS 16.4 and later), and to email through the SMTP login already saved for Kindle delivery. Push notifications need Mimirr behind HTTPS. Each person chooses their channels under **Settings → General**, and admins can change any account under **Settings → Users → Alerts**. Connect Audiobookshelf under **Settings → Audiobookshelf** with an API key from an Audiobookshelf admin account.
+
 ---
 
-## 🚀 Quick Start (Docker)
+## Quick Start (Docker)
 
 Mimirr is designed to be easily deployed via Docker Compose. Ensure you have your Bookshelf API key and URL ready.
 
@@ -77,7 +80,7 @@ Access the initial setup wizard at `http://localhost:8788`.
 
 ---
 
-## 📚 Documentation Hub
+## Documentation Hub
 
 For deep-dive configurations, production rollouts, or local development, consult the detailed guides in our `/docs` folder:
 
@@ -87,7 +90,7 @@ For deep-dive configurations, production rollouts, or local development, consult
 
 ---
 
-## 🔧 Technology Stack
+## Technology Stack
 
 - **Framework**: Next.js 15 (App Router) with React 19
 - **Database**: SQLite with Drizzle ORM
@@ -96,7 +99,7 @@ For deep-dive configurations, production rollouts, or local development, consult
 
 ---
 
-## 🤝 Contributing
+## Contributing
 
 Contributions are welcome! Please ensure you review the Development Setup guide in the `/docs` folder before opening Pull Requests.
 
@@ -106,6 +109,6 @@ Contributions are welcome! Please ensure you review the Development Setup guide 
 4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
 
-## 📄 License
+## License
 
 Distributed under the MIT License. See [LICENSE](LICENSE) for more information.

@@ -80,7 +80,7 @@ async function postHandler(request: NextRequest) {
       updatedAt: new Date(),
     })
 
-    logger.info('Initial admin account created via setup wizard', { username, email })
+    logger.info('Initial admin account created via setup wizard', { username })
 
     return NextResponse.json({ success: true })
   } catch (error) {

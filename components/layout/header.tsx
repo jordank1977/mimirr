@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NotificationBell } from '@/components/layout/notification-bell'
+import { getCurrentSubscription, setAppBadgeCount } from '@/lib/client/push'
 import {
   Sheet,
   SheetContent,
@@ -39,7 +40,24 @@ export function Header({ user }: HeaderProps) {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' })
+    // Drop this browser's push subscription so the next person on a shared device gets no private alerts
+    let pushEndpoint: string | undefined
+    try {
+      const subscription = await getCurrentSubscription()
+      if (subscription) {
+        pushEndpoint = subscription.endpoint
+        await subscription.unsubscribe()
+      }
+    } catch {
+      // Push unsupported or already removed
+    }
+    setAppBadgeCount(0)
+
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(pushEndpoint ? { pushEndpoint } : {}),
+    })
     router.push('/login')
   }
 

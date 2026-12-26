@@ -142,6 +142,30 @@ export const updateUserSchema = z.object({
   autoApprove: z.boolean().optional(),
 })
 
+// Notification schemas
+export const pushSubscriptionSchema = z
+  .object({
+    endpoint: z.string().url().max(2048).refine((v) => v.startsWith('https://'), 'Push endpoint must use HTTPS'),
+    keys: z.object({
+      p256dh: z.string().regex(/^[A-Za-z0-9_-]{80,100}={0,2}$/, 'Invalid p256dh key'),
+      auth: z.string().regex(/^[A-Za-z0-9_-]{16,32}={0,2}$/, 'Invalid auth secret'),
+    }),
+    appOrigin: z.string().url().max(500).refine((v) => /^https?:\/\//i.test(v), 'Invalid origin'),
+    standalone: z.boolean().optional(),
+  })
+  .strict()
+
+export const userNotificationRulesSchema = z
+  .object({
+    inAppEnabled: z.boolean().optional(),
+    pushEnabled: z.boolean().optional(),
+    emailEnabled: z.boolean().optional(),
+    notifyReady: z.boolean().optional(),
+    notifyAdminRequests: z.boolean().optional(),
+    notifyAdminErrors: z.boolean().optional(),
+  })
+  .strict()
+
 // Type exports
 export type LoginInput = z.infer<typeof loginSchema>
 export type RegisterInput = z.infer<typeof registerSchema>

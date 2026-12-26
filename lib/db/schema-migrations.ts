@@ -28,6 +28,37 @@ export function isAudioProfileName(name: string | null | undefined): boolean {
   return Boolean(name && AUDIO_PROFILE_NAME_REGEX.test(name.trim()))
 }
 
+const USER_NOTIFICATION_TABLE_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS \`push_subscriptions\` (
+    \`id\` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+    \`user_id\` integer NOT NULL,
+    \`endpoint\` text NOT NULL,
+    \`p256dh\` text NOT NULL,
+    \`auth\` text NOT NULL,
+    \`app_origin\` text,
+    \`device_label\` text,
+    \`user_agent\` text,
+    \`created_at\` integer DEFAULT (unixepoch()) NOT NULL,
+    \`last_success_at\` integer,
+    FOREIGN KEY (\`user_id\`) REFERENCES \`users\`(\`id\`) ON UPDATE no action ON DELETE cascade
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS \`push_subscriptions_endpoint_unique\` ON \`push_subscriptions\` (\`endpoint\`)`,
+  `CREATE TABLE IF NOT EXISTS \`user_notification_preferences\` (
+    \`id\` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+    \`user_id\` integer NOT NULL,
+    \`in_app_enabled\` integer DEFAULT true NOT NULL,
+    \`push_enabled\` integer DEFAULT true NOT NULL,
+    \`email_enabled\` integer DEFAULT false NOT NULL,
+    \`notify_ready\` integer DEFAULT true NOT NULL,
+    \`notify_admin_requests\` integer DEFAULT true NOT NULL,
+    \`notify_admin_errors\` integer DEFAULT true NOT NULL,
+    \`created_at\` integer DEFAULT (unixepoch()) NOT NULL,
+    \`updated_at\` integer DEFAULT (unixepoch()) NOT NULL,
+    FOREIGN KEY (\`user_id\`) REFERENCES \`users\`(\`id\`) ON UPDATE no action ON DELETE cascade
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS \`user_notification_preferences_user_id_unique\` ON \`user_notification_preferences\` (\`user_id\`)`,
+]
+
 const BASE_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS \`users\` (
     \`id\` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -84,6 +115,9 @@ const BASE_SCHEMA_STATEMENTS: readonly string[] = [
     \`notify_request_available\` integer DEFAULT true NOT NULL,
     \`notify_request_submitted\` integer DEFAULT true NOT NULL,
     \`notify_bookshelf_error\` integer DEFAULT true NOT NULL,
+    \`push_enabled\` integer DEFAULT true NOT NULL,
+    \`email_enabled\` integer DEFAULT false NOT NULL,
+    \`public_url\` text,
     \`created_at\` integer DEFAULT (unixepoch()) NOT NULL,
     \`updated_at\` integer DEFAULT (unixepoch()) NOT NULL
   )`,
@@ -130,6 +164,8 @@ const BASE_SCHEMA_STATEMENTS: readonly string[] = [
     \`kindle_sent_at\` integer,
     \`kindle_error\` text,
     \`kindle_attempts\` integer DEFAULT 0 NOT NULL,
+    \`notified_available_at\` integer,
+    \`ready_destination\` text,
     FOREIGN KEY (\`user_id\`) REFERENCES \`users\`(\`id\`) ON UPDATE no action ON DELETE cascade,
     FOREIGN KEY (\`processed_by\`) REFERENCES \`users\`(\`id\`) ON UPDATE no action ON DELETE no action
   )`,
@@ -182,6 +218,7 @@ const BASE_SCHEMA_STATEMENTS: readonly string[] = [
     FOREIGN KEY (\`user_id\`) REFERENCES \`users\`(\`id\`) ON UPDATE no action ON DELETE cascade
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS \`user_preferences_user_id_unique\` ON \`user_preferences\` (\`user_id\`)`,
+  ...USER_NOTIFICATION_TABLE_STATEMENTS,
 ]
 
 /**
@@ -510,6 +547,60 @@ export async function applyAutoApproveMigration(
 }
 
 /**
+ * Idempotent migration for cross-platform user notifications:
+ * push subscription + per-user rule tables, global push/email settings,
+ * and one-time destination-ready tracking on requests.
+ */
+export async function applyUserNotificationsMigration(
+  client: Client,
+  log: MigrationLogger = defaultLogger
+): Promise<void> {
+  for (const statement of USER_NOTIFICATION_TABLE_STATEMENTS) {
+    await client.execute(statement)
+  }
+
+  const settingsInfo = await client.execute(`PRAGMA table_info('notification_settings')`)
+  if (settingsInfo.rows.length > 0) {
+    const cols = new Set(settingsInfo.rows.map((row: Row) => String(row.name)))
+    if (!cols.has('push_enabled')) {
+      await client.execute(
+        `ALTER TABLE notification_settings ADD COLUMN push_enabled integer DEFAULT true NOT NULL`
+      )
+      log.info('[DB Migration] Added push_enabled column to notification_settings table')
+    }
+    if (!cols.has('email_enabled')) {
+      await client.execute(
+        `ALTER TABLE notification_settings ADD COLUMN email_enabled integer DEFAULT false NOT NULL`
+      )
+      log.info('[DB Migration] Added email_enabled column to notification_settings table')
+    }
+    if (!cols.has('public_url')) {
+      await client.execute(`ALTER TABLE notification_settings ADD COLUMN public_url text`)
+      log.info('[DB Migration] Added public_url column to notification_settings table')
+    }
+  }
+
+  const requestsInfo = await client.execute(`PRAGMA table_info('requests')`)
+  if (requestsInfo.rows.length > 0) {
+    const cols = new Set(requestsInfo.rows.map((row: Row) => String(row.name)))
+    if (!cols.has('notified_available_at')) {
+      await client.execute(`ALTER TABLE requests ADD COLUMN notified_available_at integer`)
+      // Mark every already-available request as notified so upgrades never replay historical alerts
+      const backfill = await client.execute(
+        `UPDATE requests SET notified_available_at = unixepoch() WHERE status IN ('available', 'Available')`
+      )
+      log.info('[DB Migration] Added notified_available_at column to requests table', {
+        backfilledAvailableRequests: backfill.rowsAffected,
+      })
+    }
+    if (!cols.has('ready_destination')) {
+      await client.execute(`ALTER TABLE requests ADD COLUMN ready_destination text`)
+      log.info('[DB Migration] Added ready_destination column to requests table')
+    }
+  }
+}
+
+/**
  * Runs all startup schema bootstrap and idempotent upgrade migrations in order.
  * Errors propagate so CLI startup fails closed rather than booting with a broken schema.
  */
@@ -521,4 +612,5 @@ export async function runAllStartupMigrations(
   await applyDualInstanceMigration(client, log)
   await applyKindleMigration(client, log)
   await applyAutoApproveMigration(client, log)
+  await applyUserNotificationsMigration(client, log)
 }

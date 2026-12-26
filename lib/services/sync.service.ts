@@ -186,6 +186,16 @@ export class SyncService {
         })
       }
 
+      // 6. Destination-confirmed reader alerts (Kindle, BookLore, Audiobookshelf)
+      try {
+        const { ReadyAlertService } = await import('./ready-alert.service')
+        await ReadyAlertService.processReadyAlerts()
+      } catch (readyError) {
+        logger.error('Error during destination-ready alert sweep', {
+          error: readyError instanceof Error ? readyError.message : readyError
+        })
+      }
+
     } catch (error) {
       logger.error('Error during scheduled background sync', { error: error instanceof Error ? error.message : error })
     }

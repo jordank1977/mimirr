@@ -36,6 +36,20 @@ const nextConfig = {
 
   // Ensure native/Node server modules (pino, nodemailer, sharp/libvips) remain external in standalone builds
   serverExternalPackages: ['pino', 'pino-pretty', 'pino-roll', 'nodemailer', 'sharp'],
+
+  // The push service worker must never be cached so updates apply on the next visit
+  async headers() {
+    return [
+      {
+        source: '/sw.js',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+          { key: 'Service-Worker-Allowed', value: '/' },
+        ],
+      },
+    ]
+  },
 }
 
 module.exports = nextConfig

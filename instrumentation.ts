@@ -69,6 +69,22 @@ export async function register() {
       })
     }
 
+    // Ensure SQLite schema supports cross-platform user notifications and VAPID push keys exist
+    try {
+      const { libsqlClient } = await import('./lib/db')
+      const { applyUserNotificationsMigration } = await import('./lib/db/schema-migrations')
+      await applyUserNotificationsMigration(libsqlClient, logger)
+      const { getVapidKeys } = await import('./lib/services/push.service')
+      await getVapidKeys()
+    } catch (notificationsMigrationError) {
+      logger.warn('Failed to run startup user notifications schema check', {
+        error:
+          notificationsMigrationError instanceof Error
+            ? notificationsMigrationError.message
+            : String(notificationsMigrationError),
+      })
+    }
+
     // Hydrate persisted log_level setting from SQLite on server startup
     try {
       const { db, settings } = await import('./lib/db')
@@ -121,9 +137,15 @@ export async function register() {
 
       globalAny.__mimirr_request_poll_interval = setInterval(() => {
         import('./lib/services/request.service').then(({ RequestService }) => {
-          RequestService.targetPollActiveRequests().catch(err => {
-            logger.error('Error in scheduled request target polling', { error: err })
-          })
+          RequestService.targetPollActiveRequests()
+            .catch(err => {
+              logger.error('Error in scheduled request target polling', { error: err })
+            })
+            .then(() => import('./lib/services/ready-alert.service'))
+            .then(({ ReadyAlertService }) => ReadyAlertService.processReadyAlerts())
+            .catch(err => {
+              logger.error('Error in scheduled destination-ready alert sweep', { error: err })
+            })
         }).catch(err => {
           logger.error('Failed to import RequestService for background polling', { error: err })
         })

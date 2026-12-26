@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { KINDLE_EMAIL_REGEX } from '@/lib/utils/validation'
+import { UserNotificationSettingsCard } from '@/components/settings/user-notification-settings-card'
 
 interface KindleSystemInfo {
   enabled: boolean
@@ -502,6 +503,8 @@ export default function GeneralSettingsPage() {
           </CardContent>
         </Card>
       )}
+
+      <UserNotificationSettingsCard />
     </div>
   )
 }

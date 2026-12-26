@@ -1,10 +1,60 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { withLogging } from '@/lib/middleware/logging.middleware'
 import { requireAdmin, handleAuthError } from '@/lib/middleware/auth.middleware'
 import { NotificationService } from '@/lib/services/notification.service'
+import { getEmailTransportStatus } from '@/lib/services/email-notification.service'
 import { logger } from '@/lib/utils/logger'
 
 export const dynamic = 'force-dynamic'
+
+type SettingsRow = NonNullable<Awaited<ReturnType<typeof NotificationService.getSettings>>>
+
+async function toApiShape(settings: SettingsRow | null) {
+  const email = await getEmailTransportStatus()
+  return {
+    discordEnabled: settings?.discordEnabled ?? false,
+    discordWebhookUrl: settings?.discordWebhookUrl || '',
+    discordBotUsername: settings?.discordBotUsername || 'Mimirr',
+    discordBotAvatarUrl: settings?.discordBotAvatarUrl || '',
+    notificationTypes: {
+      requestApproved: settings?.notifyRequestApproved ?? true,
+      requestDeclined: settings?.notifyRequestDeclined ?? true,
+      requestAvailable: settings?.notifyRequestAvailable ?? true,
+      requestSubmitted: settings?.notifyRequestSubmitted ?? true,
+      bookshelfError: settings?.notifyBookshelfError ?? true,
+    },
+    pushEnabled: settings?.pushEnabled ?? true,
+    emailEnabled: settings?.emailEnabled ?? false,
+    publicUrl: settings?.publicUrl || '',
+    emailAvailable: email.available,
+    emailFrom: email.fromEmail,
+  }
+}
+
+const settingsSchema = z.object({
+  discordEnabled: z.boolean().optional(),
+  discordWebhookUrl: z.string().max(2000).optional(),
+  discordBotUsername: z.string().max(100).optional(),
+  discordBotAvatarUrl: z.string().max(2000).optional(),
+  notificationTypes: z
+    .object({
+      requestApproved: z.boolean(),
+      requestDeclined: z.boolean(),
+      requestAvailable: z.boolean(),
+      requestSubmitted: z.boolean(),
+      bookshelfError: z.boolean(),
+    })
+    .optional(),
+  pushEnabled: z.boolean().optional(),
+  emailEnabled: z.boolean().optional(),
+  publicUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((v) => v === '' || /^https?:\/\/[^\s/]+/i.test(v), 'Public URL must start with http:// or https://')
+    .optional(),
+})
 
 /**
  * GET /api/settings/notifications - Get notification settings (admin only)
@@ -12,42 +62,10 @@ export const dynamic = 'force-dynamic'
 async function getHandler(request: NextRequest) {
   try {
     await requireAdmin(request)
-
     const settings = await NotificationService.getSettings()
-
-    if (!settings) {
-      // Return default settings if none exist
-      return NextResponse.json({
-        discordEnabled: false,
-        discordWebhookUrl: '',
-        discordBotUsername: 'Mimirr',
-        discordBotAvatarUrl: '',
-        notificationTypes: {
-          requestApproved: true,
-          requestDeclined: true,
-          requestAvailable: true,
-          requestSubmitted: true,
-          bookshelfError: true,
-        },
-      })
-    }
-
-    // Transform database format to API format
-    return NextResponse.json({
-      discordEnabled: settings.discordEnabled,
-      discordWebhookUrl: settings.discordWebhookUrl || '',
-      discordBotUsername: settings.discordBotUsername || 'Mimirr',
-      discordBotAvatarUrl: settings.discordBotAvatarUrl || '',
-      notificationTypes: {
-        requestApproved: settings.notifyRequestApproved,
-        requestDeclined: settings.notifyRequestDeclined,
-        requestAvailable: settings.notifyRequestAvailable,
-        requestSubmitted: settings.notifyRequestSubmitted,
-        bookshelfError: settings.notifyBookshelfError,
-      },
-    })
+    return NextResponse.json(await toApiShape(settings))
   } catch (error) {
-    if (error instanceof Error && error.message.includes('Authentication')) {
+    if (error instanceof Error && error.name === 'AuthError') {
       return handleAuthError(error)
     }
 
@@ -66,43 +84,39 @@ async function postHandler(request: NextRequest) {
   try {
     await requireAdmin(request)
 
-    const body = await request.json()
+    const parsed = settingsSchema.safeParse(await request.json().catch(() => null))
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.errors[0]?.message || 'Invalid input', details: parsed.error.errors },
+        { status: 400 }
+      )
+    }
+    const body = parsed.data
 
-    // Transform API format to database format
-    const updateData: any = {
+    const updated = await NotificationService.updateSettings({
       discordEnabled: body.discordEnabled,
       discordWebhookUrl: body.discordWebhookUrl,
       discordBotUsername: body.discordBotUsername,
       discordBotAvatarUrl: body.discordBotAvatarUrl,
-    }
-
-    if (body.notificationTypes) {
-      updateData.notifyRequestApproved = body.notificationTypes.requestApproved
-      updateData.notifyRequestDeclined = body.notificationTypes.requestDeclined
-      updateData.notifyRequestAvailable = body.notificationTypes.requestAvailable
-      updateData.notifyRequestSubmitted = body.notificationTypes.requestSubmitted
-      updateData.notifyBookshelfError = body.notificationTypes.bookshelfError
-    }
-
-    const updated = await NotificationService.updateSettings(updateData)
-
-    logger.info('Notification settings updated', { discordEnabled: body.discordEnabled })
-
-    return NextResponse.json({
-      discordEnabled: updated.discordEnabled,
-      discordWebhookUrl: updated.discordWebhookUrl || '',
-      discordBotUsername: updated.discordBotUsername || 'Mimirr',
-      discordBotAvatarUrl: updated.discordBotAvatarUrl || '',
-      notificationTypes: {
-        requestApproved: updated.notifyRequestApproved,
-        requestDeclined: updated.notifyRequestDeclined,
-        requestAvailable: updated.notifyRequestAvailable,
-        requestSubmitted: updated.notifyRequestSubmitted,
-        bookshelfError: updated.notifyBookshelfError,
-      },
+      notifyRequestApproved: body.notificationTypes?.requestApproved,
+      notifyRequestDeclined: body.notificationTypes?.requestDeclined,
+      notifyRequestAvailable: body.notificationTypes?.requestAvailable,
+      notifyRequestSubmitted: body.notificationTypes?.requestSubmitted,
+      notifyBookshelfError: body.notificationTypes?.bookshelfError,
+      pushEnabled: body.pushEnabled,
+      emailEnabled: body.emailEnabled,
+      publicUrl: body.publicUrl === undefined ? undefined : body.publicUrl || null,
     })
+
+    logger.info('Notification settings updated', {
+      discordEnabled: updated.discordEnabled,
+      pushEnabled: updated.pushEnabled,
+      emailEnabled: updated.emailEnabled,
+    })
+
+    return NextResponse.json(await toApiShape(updated))
   } catch (error) {
-    if (error instanceof Error && error.message.includes('Authentication')) {
+    if (error instanceof Error && error.name === 'AuthError') {
       return handleAuthError(error)
     }
 

@@ -12,6 +12,38 @@ export const KINDLE_DELIVERY_STATUSES = [
 ] as const
 export type KindleDeliveryStatus = (typeof KINDLE_DELIVERY_STATUSES)[number]
 
+export const NOTIFICATION_TYPES = [
+  // Legacy Discord-only request lifecycle events
+  'request_approved',
+  'request_declined',
+  'request_available',
+  // Admin operational events
+  'request_submitted',
+  'request_cancelled',
+  'bookshelf_error',
+  'request_error',
+  'kindle_error',
+  'destination_unverified',
+  // Reader destination-ready events
+  'kindle_ready',
+  'booklore_ready',
+  'audiobookshelf_ready',
+  'library_ready',
+  // Device test alerts
+  'test',
+] as const
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
+
+export const READY_DESTINATIONS = [
+  'kindle',
+  'booklore',
+  'audiobookshelf',
+  'library',
+  'unverified',
+  'expired',
+] as const
+export type ReadyDestination = (typeof READY_DESTINATIONS)[number]
+
 // Users table
 export const users = sqliteTable('users', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -76,6 +108,8 @@ export const requests = sqliteTable('requests', {
   kindleSentAt: integer('kindle_sent_at', { mode: 'timestamp' }),
   kindleError: text('kindle_error'),
   kindleAttempts: integer('kindle_attempts').notNull().default(0),
+  notifiedAvailableAt: integer('notified_available_at', { mode: 'timestamp' }),
+  readyDestination: text('ready_destination', { enum: READY_DESTINATIONS }),
 })
 
 // Book cache table
@@ -126,6 +160,9 @@ export const notificationSettings = sqliteTable('notification_settings', {
   notifyRequestAvailable: integer('notify_request_available', { mode: 'boolean' }).notNull().default(true),
   notifyRequestSubmitted: integer('notify_request_submitted', { mode: 'boolean' }).notNull().default(true),
   notifyBookshelfError: integer('notify_bookshelf_error', { mode: 'boolean' }).notNull().default(true),
+  pushEnabled: integer('push_enabled', { mode: 'boolean' }).notNull().default(true),
+  emailEnabled: integer('email_enabled', { mode: 'boolean' }).notNull().default(false),
+  publicUrl: text('public_url'),
   createdAt: integer('created_at', { mode: 'timestamp' })
     .notNull()
     .default(sql`(unixepoch())`),
@@ -140,14 +177,51 @@ export const notifications = sqliteTable('notifications', {
   userId: integer('user_id')
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
-  type: text('type', {
-    enum: ['request_approved', 'request_declined', 'request_available', 'request_submitted', 'bookshelf_error', 'request_error'],
-  }).notNull(),
+  type: text('type', { enum: NOTIFICATION_TYPES }).notNull(),
   title: text('title').notNull(),
   message: text('message').notNull(),
   link: text('link'), // Optional link to relevant page
   isRead: integer('is_read', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+})
+
+// Browser push subscriptions (one row per device/browser profile)
+export const pushSubscriptions = sqliteTable('push_subscriptions', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  appOrigin: text('app_origin'),
+  deviceLabel: text('device_label'),
+  userAgent: text('user_agent'),
+  createdAt: integer('created_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  lastSuccessAt: integer('last_success_at', { mode: 'timestamp' }),
+})
+
+// Per-user notification channel and category rules
+export const userNotificationPreferences = sqliteTable('user_notification_preferences', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' })
+    .unique(),
+  inAppEnabled: integer('in_app_enabled', { mode: 'boolean' }).notNull().default(true),
+  pushEnabled: integer('push_enabled', { mode: 'boolean' }).notNull().default(true),
+  emailEnabled: integer('email_enabled', { mode: 'boolean' }).notNull().default(false),
+  notifyReady: integer('notify_ready', { mode: 'boolean' }).notNull().default(true),
+  notifyAdminRequests: integer('notify_admin_requests', { mode: 'boolean' }).notNull().default(true),
+  notifyAdminErrors: integer('notify_admin_errors', { mode: 'boolean' }).notNull().default(true),
+  createdAt: integer('created_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' })
     .notNull()
     .default(sql`(unixepoch())`),
 })
@@ -286,3 +360,5 @@ export type LibraryBook = typeof libraryBooks.$inferSelect
 export type NewLibraryBook = typeof libraryBooks.$inferInsert
 export type SyncJob = typeof syncJobs.$inferSelect
 export type NewSyncJob = typeof syncJobs.$inferInsert
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect
+export type UserNotificationPreferences = typeof userNotificationPreferences.$inferSelect
