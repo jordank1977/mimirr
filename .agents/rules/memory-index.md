@@ -34,12 +34,13 @@ Pointers only: `- [Title](../memory/<file>.md) — hook`. Max 150 chars/line. Ne
 - [project-current-milestones.md](../memory/project-current-milestones.md) — Current state, pending milestones, Bookshelf staging environment
 
 ## Active Developer Context & Plans (.agents-dev/)
-- [Discover Shelves Local Data Plan](../../.agents-dev/plans/active/2026-12-26-discover-shelves-local-data-plan.md) — 📋 Built; awaiting deploy check
-- [Sync System-Entry Fix Plan](../../.agents-dev/plans/active/2026-12-26-sync-system-entry-flip-flop-fix-plan.md) — 📋 Built; awaiting deploy check
-- [Bookshelf Key Encryption Plan](../../.agents-dev/plans/active/2026-12-26-bookshelf-api-key-encryption-plan.md) — 📋 Built; awaiting deploy check
-- [Kindle Form Fixes Plan](../../.agents-dev/plans/active/2026-12-26-kindle-booklore-settings-form-fixes-plan.md) — 📋 Built; autofill check
 - [active-context.md](../../.agents-dev/active-context.md) — ⚡ Current session state, active target milestone, key documents
 - [progress.md](../../.agents-dev/progress.md) — ⚡ Session history, active milestone tracking, completed phase logs
+- [Post-Deploy Feedback & Bugs](../../.agents-dev/feedback/2026-12-27-post-deploy-feedback-bugs.md) — 🐛 Live prod feedback tracker
+- [Discover Shelves Local Data Plan](../../.agents-dev/plans/completed/2026-12-26-discover-shelves-local-data-plan.md) — 📋 Completed (2026-12-27)
+- [Sync System-Entry Fix Plan](../../.agents-dev/plans/completed/2026-12-26-sync-system-entry-flip-flop-fix-plan.md) — 📋 Completed (2026-12-27)
+- [Bookshelf Key Encryption Plan](../../.agents-dev/plans/completed/2026-12-26-bookshelf-api-key-encryption-plan.md) — 📋 Completed (2026-12-27)
+- [Kindle Form Fixes Plan](../../.agents-dev/plans/completed/2026-12-26-kindle-booklore-settings-form-fixes-plan.md) — 📋 Completed (2026-12-27)
 - [Auth, Setup & Error Unslop Plan](../../.agents-dev/plans/completed/2026-12-26-auth-setup-error-ui-unslop-plan.md) — 📋 Completed (2026-12-26)
 - [Settings & Admin Unslop Plan](../../.agents-dev/plans/completed/2026-12-26-settings-admin-ui-unslop-plan.md) — 📋 Completed (2026-12-26)
 - [Notifications Feedback Plan](../../.agents-dev/plans/completed/2026-12-26-notifications-post-deploy-feedback-plan.md) — 📋 Completed (2026-12-26)

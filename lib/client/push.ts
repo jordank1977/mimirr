@@ -11,9 +11,21 @@ export type PushSupport =
   | { state: 'ios-browser' }
   | { state: 'ready'; permission: NotificationPermission }
 
+export type PushSubscribeFailureReason = 'brave-push-disabled' | 'push-service-unreachable'
+
+export type PushSubscribeResult =
+  | { ok: true }
+  | { ok: false; error: string; reason?: PushSubscribeFailureReason }
+
 type BadgeNavigator = Navigator & {
   setAppBadge?: (count?: number) => Promise<void>
   clearAppBadge?: () => Promise<void>
+}
+
+type BraveNavigator = Navigator & {
+  brave?: {
+    isBrave?: () => Promise<boolean>
+  }
 }
 
 export const PUSH_CHANGED_EVENT = 'mimirr:push-changed'
@@ -41,6 +53,16 @@ export function isStandaloneApp(): boolean {
   if (typeof window === 'undefined') return false
   const nav = navigator as Navigator & { standalone?: boolean }
   return window.matchMedia('(display-mode: standalone)').matches || nav.standalone === true
+}
+
+export async function isBraveBrowser(): Promise<boolean> {
+  if (typeof navigator === 'undefined') return false
+  try {
+    const brave = (navigator as BraveNavigator).brave
+    return typeof brave?.isBrave === 'function' ? Boolean(await brave.isBrave()) : false
+  } catch {
+    return false
+  }
 }
 
 export function getPushSupport(): PushSupport {
@@ -96,7 +118,7 @@ function announceChange() {
  * Ask for permission (must run inside a click handler), subscribe this browser,
  * and register it on the signed-in account.
  */
-export async function subscribeThisDevice(): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function subscribeThisDevice(): Promise<PushSubscribeResult> {
   const support = getPushSupport()
   if (support.state === 'ios-browser') {
     return { ok: false, error: 'Add Mimirr to your Home Screen first, then open it from there.' }
@@ -144,8 +166,17 @@ export async function subscribeThisDevice(): Promise<{ ok: true } | { ok: false;
     try {
       subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })
     } catch {
+      if (await isBraveBrowser()) {
+        return {
+          ok: false,
+          reason: 'brave-push-disabled',
+          error:
+            'Brave blocks push alerts by default. Open brave://settings/privacy, turn on "Use Google services for push messaging", relaunch Brave, and try again.',
+        }
+      }
       return {
         ok: false,
+        reason: 'push-service-unreachable',
         error:
           'This browser could not reach its push service. Try another browser, or use email and inbox alerts on this device.',
       }

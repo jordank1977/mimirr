@@ -10,6 +10,7 @@ import {
   getCurrentSubscription,
   getPushSupport,
   getThisDeviceId,
+  isBraveBrowser,
   subscribeThisDevice,
   unsubscribeThisDevice,
   type PushSupport,
@@ -31,6 +32,7 @@ type Feedback = { type: 'success' | 'error'; text: string } | null
 export function UserNotificationSettingsCard() {
   const [account, setAccount] = useState<NotificationAccount | null>(null)
   const [support, setSupport] = useState<PushSupport | null>(null)
+  const [isBrave, setIsBrave] = useState(false)
   const [deviceOn, setDeviceOn] = useState(false)
   const [thisDeviceId, setThisDeviceId] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -44,11 +46,12 @@ export function UserNotificationSettingsCard() {
       if (!response.ok) throw new Error('Failed to load notification settings')
       const data = (await response.json()) as { account: NotificationAccount }
       const pushSupport = getPushSupport()
-      const subscription = await getCurrentSubscription()
+      const [subscription, brave] = await Promise.all([getCurrentSubscription(), isBraveBrowser()])
       const deviceId = getThisDeviceId()
 
       setAccount(data.account)
       setSupport(pushSupport)
+      setIsBrave(brave)
       setThisDeviceId(deviceId)
       setDeviceOn(
         Boolean(
@@ -203,7 +206,11 @@ export function UserNotificationSettingsCard() {
                   )}
               </div>
 
-              <DeviceGuidance support={support} serverPushEnabled={account.server.pushEnabled} />
+              <DeviceGuidance
+                support={support}
+                serverPushEnabled={account.server.pushEnabled}
+                showBraveNote={isBrave && !deviceOn}
+              />
 
               <NotificationDeviceList
                 devices={account.devices}
@@ -221,7 +228,15 @@ export function UserNotificationSettingsCard() {
   )
 }
 
-function DeviceGuidance({ support, serverPushEnabled }: { support: PushSupport; serverPushEnabled: boolean }) {
+function DeviceGuidance({
+  support,
+  serverPushEnabled,
+  showBraveNote = false,
+}: {
+  support: PushSupport
+  serverPushEnabled: boolean
+  showBraveNote?: boolean
+}) {
   if (!serverPushEnabled) {
     return <p className="text-xs text-foreground-muted">An admin turned off push alerts for this server</p>
   }
@@ -271,6 +286,17 @@ function DeviceGuidance({ support, serverPushEnabled }: { support: PushSupport; 
       <p className="text-xs text-foreground-muted">
         Notifications are blocked for Mimirr in this browser. Allow them in the site or system settings, then
         reload this page.
+      </p>
+    )
+  }
+
+  if (showBraveNote) {
+    return (
+      <p className="text-xs text-foreground-muted">
+        In Brave, push alerts require{' '}
+        <span className="text-foreground-secondary">Use Google services for push messaging</span> turned on in{' '}
+        <span className="font-mono text-foreground-secondary">brave://settings/privacy</span>, followed by a Brave
+        relaunch.
       </p>
     )
   }

@@ -14,7 +14,7 @@ import {
 const DISMISS_DAYS = 30
 const dismissKey = (userId: number) => `mimirr:push-opt-in-dismissed:${userId}`
 
-type Mode = 'hidden' | 'offer' | 'ios' | 'done'
+type Mode = 'hidden' | 'offer' | 'ios' | 'brave' | 'done'
 
 export interface SessionPushInfo {
   serverEnabled: boolean
@@ -121,8 +121,13 @@ export function PushOptInPrompt({ userId, initialPush }: PushOptInPromptProps) {
       error: e instanceof Error ? e.message : 'Could not turn on alerts.',
     }))
     setBusy(false)
-    if (result.ok) setMode('done')
-    else setError(result.error)
+    if (result.ok) {
+      setMode('done')
+    } else if ('reason' in result && result.reason === 'brave-push-disabled') {
+      setMode('brave')
+    } else {
+      setError(result.error)
+    }
   }
 
   if (mode === 'hidden') return null
@@ -141,6 +146,17 @@ export function PushOptInPrompt({ userId, initialPush }: PushOptInPromptProps) {
                 <Share size={14} strokeWidth={1.5} aria-label="Share" className="inline-block mx-0.5 -mt-0.5 text-foreground" />{' '}
                 Share, choose Add to Home Screen, and open Mimirr from there
               </p>
+            ) : mode === 'brave' ? (
+              <div className="space-y-1">
+                <p className="text-sm text-foreground">
+                  Brave blocks push alerts until Google push messaging is turned on
+                </p>
+                <p className="text-xs text-foreground-secondary">
+                  Open <span className="font-mono text-foreground">brave://settings/privacy</span>, turn on{' '}
+                  <span className="text-foreground">Use Google services for push messaging</span>, relaunch Brave, and
+                  try again. Email and inbox alerts still work.
+                </p>
+              </div>
             ) : (
               <div>
                 <p className="text-sm text-foreground">
@@ -163,7 +179,7 @@ export function PushOptInPrompt({ userId, initialPush }: PushOptInPromptProps) {
               </Button>
             </>
           )}
-          {mode === 'ios' && (
+          {(mode === 'ios' || mode === 'brave') && (
             <Button type="button" size="sm" variant="ghost" onClick={dismiss}>
               Not now
             </Button>
