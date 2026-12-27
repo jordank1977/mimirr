@@ -222,9 +222,9 @@ export default function DiscoverPage() {
           <section>
             <div className="flex items-baseline justify-between gap-4 border-b border-border pb-3 mb-6">
               <h2 className="font-serif text-xl md:text-2xl font-normal text-foreground">
-                Popular books
+                Popular in your library
               </h2>
-              {personalizedBooks.hasRequests && personalizedBooks.popularForYou.length > 0 && (
+              {personalizedBooks.popularForYou.length > 0 && (
                 <span className="font-mono text-xs text-foreground-muted tabular-nums">
                   {personalizedBooks.popularForYou.length}{' '}
                   {personalizedBooks.popularForYou.length === 1 ? 'title' : 'titles'}
@@ -232,15 +232,19 @@ export default function DiscoverPage() {
               )}
             </div>
             <BookGrid
-              books={personalizedBooks.hasRequests ? personalizedBooks.popularForYou : []}
-              emptyMessage="Request a few titles to unlock recommendations popular with readers like you"
+              books={personalizedBooks.popularForYou}
+              emptyMessage={
+                personalizedBooks.hasRequests
+                  ? 'No unrequested library books match your reading history yet'
+                  : 'Books requested in your library appear here'
+              }
             />
           </section>
 
           <section>
             <div className="flex items-baseline justify-between gap-4 border-b border-border pb-3 mb-6">
               <h2 className="font-serif text-xl md:text-2xl font-normal text-foreground">
-                New releases
+                New and upcoming
               </h2>
               {personalizedBooks.hasRequests && personalizedBooks.newForYou.length > 0 && (
                 <span className="font-mono text-xs text-foreground-muted tabular-nums">
@@ -251,14 +255,18 @@ export default function DiscoverPage() {
             </div>
             <BookGrid
               books={personalizedBooks.hasRequests ? personalizedBooks.newForYou : []}
-              emptyMessage="Recent releases matching your reading history will appear here after your first request"
+              emptyMessage={
+                personalizedBooks.hasRequests
+                  ? 'No new or upcoming library books match your reading history yet'
+                  : 'New and upcoming books matching your reading history appear here after your first request'
+              }
             />
           </section>
 
           <section>
             <div className="flex items-baseline justify-between gap-4 border-b border-border pb-3 mb-6">
               <h2 className="font-serif text-xl md:text-2xl font-normal text-foreground">
-                Recommended authors
+                Authors you might like
               </h2>
               {personalizedBooks.hasRequests && personalizedBooks.authorsForYou.length > 0 && (
                 <span className="font-mono text-xs text-foreground-muted tabular-nums">
@@ -269,7 +277,11 @@ export default function DiscoverPage() {
             </div>
             <AuthorGrid
               authors={personalizedBooks.hasRequests ? personalizedBooks.authorsForYou : []}
-              emptyMessage="Authors related to your requested books will appear here"
+              emptyMessage={
+                personalizedBooks.hasRequests
+                  ? 'No additional authors in your library match your reading history yet'
+                  : 'Authors matching your requested books appear here after your first request'
+              }
             />
           </section>
         </>

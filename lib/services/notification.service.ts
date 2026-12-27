@@ -3,6 +3,7 @@ import { eq, desc, and, count } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
 import { htmlToPlainText } from '@/lib/utils/rich-text'
 import type {
+  BookshelfInstance,
   NewNotification,
   NotificationSettings,
   NotificationType,
@@ -38,6 +39,13 @@ export const READER_READY_TYPES: ReadonlySet<NotificationType> = new Set([
   'library_ready',
 ])
 
+/** Reader lifecycle and delivery events. */
+const READER_LIFECYCLE_TYPES: ReadonlySet<NotificationType> = new Set([
+  'request_approved',
+  'request_declined',
+  'reader_kindle_error',
+])
+
 /** Admin request activity alerts. */
 const ADMIN_REQUEST_TYPES: ReadonlySet<NotificationType> = new Set([
   'request_submitted',
@@ -56,24 +64,44 @@ export interface UserNotificationRules {
   inAppEnabled: boolean
   pushEnabled: boolean
   emailEnabled: boolean
-  notifyReady: boolean
-  notifyAdminRequests: boolean
-  notifyAdminErrors: boolean
+  notifyKindleReady: boolean
+  notifyBookloreReady: boolean
+  notifyAudiobookReady: boolean
+  confirmAudiobookshelf: boolean
+  notifyRequestApproved: boolean
+  notifyRequestDeclined: boolean
+  notifyKindleFailure: boolean
+  notifyAdminNewRequests: boolean
+  notifyAdminCancelledRequests: boolean
+  notifyAdminBookshelfErrors: boolean
+  notifyAdminKindleErrors: boolean
+  notifyAdminUnverified: boolean
 }
 
 export const DEFAULT_USER_NOTIFICATION_RULES: UserNotificationRules = {
   inAppEnabled: true,
   pushEnabled: true,
   emailEnabled: false,
-  notifyReady: true,
-  notifyAdminRequests: true,
-  notifyAdminErrors: true,
+  notifyKindleReady: true,
+  notifyBookloreReady: true,
+  notifyAudiobookReady: true,
+  confirmAudiobookshelf: true,
+  notifyRequestApproved: false,
+  notifyRequestDeclined: true,
+  notifyKindleFailure: true,
+  notifyAdminNewRequests: true,
+  notifyAdminCancelledRequests: true,
+  notifyAdminBookshelfErrors: true,
+  notifyAdminKindleErrors: true,
+  notifyAdminUnverified: true,
 }
 
 export interface AlertInput {
   type: NotificationType
   title: string
   message: string
+  /** Optional instance context for library_ready routing. */
+  instance?: BookshelfInstance
   /** Relative in-app path, e.g. `/requests`. */
   link?: string
   /** Push replacement tag so repeated alerts for one request collapse. */
@@ -95,9 +123,104 @@ function toRules(row: UserNotificationPreferences | undefined): UserNotification
     inAppEnabled: row.inAppEnabled,
     pushEnabled: row.pushEnabled,
     emailEnabled: row.emailEnabled,
-    notifyReady: row.notifyReady,
-    notifyAdminRequests: row.notifyAdminRequests,
-    notifyAdminErrors: row.notifyAdminErrors,
+    notifyKindleReady: row.notifyKindleReady,
+    notifyBookloreReady: row.notifyBookloreReady,
+    notifyAudiobookReady: row.notifyAudiobookReady,
+    confirmAudiobookshelf: row.confirmAudiobookshelf,
+    notifyRequestApproved: row.notifyRequestApproved,
+    notifyRequestDeclined: row.notifyRequestDeclined,
+    notifyKindleFailure: row.notifyKindleFailure,
+    notifyAdminNewRequests: row.notifyAdminNewRequests,
+    notifyAdminCancelledRequests: row.notifyAdminCancelledRequests,
+    notifyAdminBookshelfErrors: row.notifyAdminBookshelfErrors,
+    notifyAdminKindleErrors: row.notifyAdminKindleErrors,
+    notifyAdminUnverified: row.notifyAdminUnverified,
+  }
+}
+
+function checkRuleSkipReason(alert: AlertInput, rules: UserNotificationRules): string | null {
+  switch (alert.type) {
+    case 'kindle_ready':
+      return rules.notifyKindleReady ? null : 'kindle ready alerts off'
+    case 'booklore_ready':
+      return rules.notifyBookloreReady ? null : 'booklore ready alerts off'
+    case 'audiobookshelf_ready':
+      return rules.notifyAudiobookReady ? null : 'audiobook ready alerts off'
+    case 'library_ready':
+      return alert.instance === 'audiobook'
+        ? rules.notifyAudiobookReady
+          ? null
+          : 'audiobook ready alerts off'
+        : rules.notifyBookloreReady
+          ? null
+          : 'booklore ready alerts off'
+    case 'request_approved':
+      return rules.notifyRequestApproved ? null : 'approved alerts off'
+    case 'request_declined':
+      return rules.notifyRequestDeclined ? null : 'declined alerts off'
+    case 'reader_kindle_error':
+      return rules.notifyKindleFailure ? null : 'kindle failure alerts off'
+    case 'request_submitted':
+      return rules.notifyAdminNewRequests ? null : 'new request alerts off'
+    case 'request_cancelled':
+      return rules.notifyAdminCancelledRequests ? null : 'cancelled request alerts off'
+    case 'bookshelf_error':
+    case 'request_error':
+      return rules.notifyAdminBookshelfErrors ? null : 'bookshelf error alerts off'
+    case 'kindle_error':
+      return rules.notifyAdminKindleErrors ? null : 'admin kindle error alerts off'
+    case 'destination_unverified':
+      return rules.notifyAdminUnverified ? null : 'indexing timeout alerts off'
+    default:
+      return null
+  }
+}
+
+function formatUserFacingAlertCopy(params: {
+  type: NotificationType
+  notificationTitle: string
+  bookTitle: string
+  bookDescription: string
+  requestedBy: string
+  status: string
+  format: string
+}): { title: string; message: string } {
+  const { type, notificationTitle, bookTitle, bookDescription, requestedBy, status, format } = params
+  switch (type) {
+    case 'request_submitted':
+      return {
+        title: 'New book request',
+        message:
+          format && format !== 'Unknown'
+            ? `${requestedBy} requested ${bookTitle} (${format}).`
+            : `${requestedBy} requested ${bookTitle}.`,
+      }
+    case 'request_cancelled':
+      return {
+        title: 'Request cancelled',
+        message: `${requestedBy} cancelled ${bookTitle}.`,
+      }
+    case 'request_approved':
+      return {
+        title: status === 'Auto-Approved' ? 'Request auto-approved' : 'Request approved',
+        message: `${bookTitle} was approved.`,
+      }
+    case 'request_declined':
+      return {
+        title: 'Request declined',
+        message: `${bookTitle} was declined.`,
+      }
+    case 'bookshelf_error':
+    case 'request_error':
+      return {
+        title: 'Bookshelf error',
+        message: `${bookTitle}: ${bookDescription}`,
+      }
+    default:
+      return {
+        title: notificationTitle,
+        message: `${bookTitle} - ${status}`,
+      }
   }
 }
 
@@ -353,13 +476,20 @@ export class NotificationService {
       }
     }
 
+    const legacySummary = {
+      notifyReady: next.notifyKindleReady || next.notifyBookloreReady || next.notifyAudiobookReady,
+      notifyAdminRequests: next.notifyAdminNewRequests || next.notifyAdminCancelledRequests,
+      notifyAdminErrors:
+        next.notifyAdminBookshelfErrors || next.notifyAdminKindleErrors || next.notifyAdminUnverified,
+    }
+
     const now = new Date()
     await db
       .insert(userNotificationPreferences)
-      .values({ userId, ...next, createdAt: now, updatedAt: now })
+      .values({ userId, ...next, ...legacySummary, createdAt: now, updatedAt: now })
       .onConflictDoUpdate({
         target: userNotificationPreferences.userId,
-        set: { ...next, updatedAt: now },
+        set: { ...next, ...legacySummary, updatedAt: now },
       })
 
     return next
@@ -379,11 +509,12 @@ export class NotificationService {
 
     try {
       const isReady = READER_READY_TYPES.has(alert.type)
+      const isReaderLifecycle = READER_LIFECYCLE_TYPES.has(alert.type)
       const isAdminRequest = ADMIN_REQUEST_TYPES.has(alert.type)
       const isAdminError = ADMIN_ERROR_TYPES.has(alert.type)
       const isTest = alert.type === 'test'
 
-      if (!isReady && !isAdminRequest && !isAdminError && !isTest) {
+      if (!isReady && !isReaderLifecycle && !isAdminRequest && !isAdminError && !isTest) {
         return { ...result, skipped: 'discord-only event' }
       }
 
@@ -402,9 +533,8 @@ export class NotificationService {
 
       const rules = await this.getUserRules(userId)
       if (!options?.force) {
-        if (isReady && !rules.notifyReady) return { ...result, skipped: 'ready alerts off' }
-        if (isAdminRequest && !rules.notifyAdminRequests) return { ...result, skipped: 'request alerts off' }
-        if (isAdminError && !rules.notifyAdminErrors) return { ...result, skipped: 'error alerts off' }
+        const skipReason = checkRuleSkipReason(alert, rules)
+        if (skipReason) return { ...result, skipped: skipReason }
       }
 
       const globalSettings = await this.getSettings()
@@ -481,7 +611,7 @@ export class NotificationService {
         type: alert.type,
         inApp: result.inApp,
         pushSent: result.push?.sent ?? 0,
-        email: result.email,
+        emailStatus: result.email,
       })
     } catch (error) {
       logger.error('Notification dispatcher failed', {
@@ -527,13 +657,21 @@ export class NotificationService {
       )
 
       const userIds = Array.isArray(userId) ? userId : [userId]
-      const inAppMessage = `${bookTitle} - ${status}`
+      const copy = formatUserFacingAlertCopy({
+        type,
+        notificationTitle,
+        bookTitle,
+        bookDescription,
+        requestedBy,
+        status,
+        format,
+      })
 
       for (const uid of userIds) {
         await this.deliverToUser(uid, {
           type,
-          title: notificationTitle,
-          message: inAppMessage,
+          title: copy.title,
+          message: copy.message,
           link,
         })
       }

@@ -1,7 +1,10 @@
 import { desc, eq } from 'drizzle-orm'
 import { db, pushSubscriptions, users } from '@/lib/db'
 import { NotificationService, type AlertDeliveryResult, type UserNotificationRules } from './notification.service'
+import { AudiobookshelfService } from './audiobookshelf.service'
+import { BookLoreService } from './booklore.service'
 import { getEmailTransportStatus } from './email-notification.service'
+import { getKindleConfig } from './kindle/kindle-config'
 import { sendPushToUser } from './push.service'
 
 /**
@@ -28,6 +31,9 @@ export interface NotificationAccount {
     pushEnabled: boolean
     emailEnabled: boolean
     emailAvailable: boolean
+    kindleConfigured: boolean
+    bookloreConfigured: boolean
+    audiobookshelfConfigured: boolean
   }
 }
 
@@ -40,7 +46,7 @@ export async function getNotificationAccount(userId: number): Promise<Notificati
   const user = userRows[0]
   if (!user) return null
 
-  const [rules, deviceRows, settings, emailStatus] = await Promise.all([
+  const [rules, deviceRows, settings, emailStatus, kindleConfig, bookloreConfig, absConfig] = await Promise.all([
     NotificationService.getUserRules(userId),
     db
       .select()
@@ -49,6 +55,9 @@ export async function getNotificationAccount(userId: number): Promise<Notificati
       .orderBy(desc(pushSubscriptions.createdAt)),
     NotificationService.getSettings(),
     getEmailTransportStatus(),
+    getKindleConfig(),
+    BookLoreService.getConfig(),
+    AudiobookshelfService.getConfig(),
   ])
 
   return {
@@ -74,6 +83,9 @@ export async function getNotificationAccount(userId: number): Promise<Notificati
       pushEnabled: settings?.pushEnabled !== false,
       emailEnabled: Boolean(settings?.emailEnabled),
       emailAvailable: emailStatus.available,
+      kindleConfigured: Boolean(kindleConfig.enabled && kindleConfig.configured),
+      bookloreConfigured: Boolean(bookloreConfig),
+      audiobookshelfConfigured: absConfig.configured,
     },
   }
 }

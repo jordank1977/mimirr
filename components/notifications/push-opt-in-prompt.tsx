@@ -1,53 +1,115 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { BellRing, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Bell, Share, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { getCurrentSubscription, getPushSupport, subscribeThisDevice } from '@/lib/client/push'
+import {
+  PUSH_CHANGED_EVENT,
+  getCurrentSubscription,
+  getPushSupport,
+  getThisDeviceId,
+  subscribeThisDevice,
+} from '@/lib/client/push'
 
-const DISMISS_KEY = 'mimirr:push-prompt-dismissed-at'
 const DISMISS_DAYS = 30
+const dismissKey = (userId: number) => `mimirr:push-opt-in-dismissed:${userId}`
 
 type Mode = 'hidden' | 'offer' | 'ios' | 'done'
 
-function recentlyDismissed(): boolean {
-  const raw = window.localStorage.getItem(DISMISS_KEY)
+export interface SessionPushInfo {
+  serverEnabled: boolean
+  userEnabled: boolean
+  deviceIds: number[]
+}
+
+interface PushOptInPromptProps {
+  userId: number
+  initialPush?: SessionPushInfo | null
+}
+
+function recentlyDismissed(userId: number): boolean {
+  const raw = window.localStorage.getItem(dismissKey(userId))
   const at = raw ? Number(raw) : 0
   return Date.now() - at < DISMISS_DAYS * 24 * 60 * 60 * 1000
 }
 
 /**
- * Quiet post-request opt-in. Asks for push permission only after the reader taps
- * the button, and stays hidden for 30 days after "Not now".
+ * App-open push alert banner. Detects unlinked devices on mount and when
+ * subscriptions change, keeping zero layout shift when initialPush is passed.
  */
-export function PushOptInPrompt() {
+export function PushOptInPrompt({ userId, initialPush }: PushOptInPromptProps) {
   const [mode, setMode] = useState<Mode>('hidden')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const initialRef = useRef(initialPush)
 
-  useEffect(() => {
-    let cancelled = false
-    async function decide() {
-      if (recentlyDismissed()) return
-      const support = getPushSupport()
-      if (support.state === 'ios-browser') {
-        if (!cancelled) setMode('ios')
+  const evaluate = useCallback(
+    async (useFreshFetch: boolean) => {
+      if (recentlyDismissed(userId)) {
+        setMode('hidden')
         return
       }
-      if (support.state !== 'ready' || support.permission !== 'default') return
-      if (await getCurrentSubscription()) return
-      const keyResponse = await fetch('/api/notifications/push/public-key').catch(() => null)
-      const data = keyResponse?.ok ? await keyResponse.json() : null
-      if (!cancelled && data?.pushEnabled) setMode('offer')
+
+      let pushInfo = !useFreshFetch ? initialRef.current ?? null : null
+      if (!pushInfo) {
+        try {
+          const response = await fetch('/api/user/notifications')
+          if (!response.ok) return
+          const data = (await response.json()) as {
+            account?: {
+              server?: { pushEnabled?: boolean }
+              rules?: { pushEnabled?: boolean }
+              devices?: Array<{ id: number }>
+            }
+          }
+          if (data.account) {
+            pushInfo = {
+              serverEnabled: data.account.server?.pushEnabled !== false,
+              userEnabled: data.account.rules?.pushEnabled !== false,
+              deviceIds: (data.account.devices ?? []).map((d) => d.id),
+            }
+          }
+        } catch {
+          return
+        }
+      }
+
+      if (!pushInfo || !pushInfo.serverEnabled || !pushInfo.userEnabled) {
+        setMode('hidden')
+        return
+      }
+
+      const support = getPushSupport()
+      if (support.state === 'ios-browser') {
+        setMode('ios')
+        return
+      }
+      if (support.state !== 'ready' || support.permission === 'denied') {
+        setMode('hidden')
+        return
+      }
+
+      const [subscription, deviceId] = await Promise.all([
+        getCurrentSubscription(),
+        Promise.resolve(getThisDeviceId()),
+      ])
+      const isLinked = Boolean(subscription && deviceId && pushInfo.deviceIds.includes(deviceId))
+      setMode(isLinked ? 'hidden' : 'offer')
+    },
+    [userId]
+  )
+
+  useEffect(() => {
+    void evaluate(false)
+    const handlePushChanged = () => {
+      void evaluate(true)
     }
-    void decide()
-    return () => {
-      cancelled = true
-    }
-  }, [])
+    window.addEventListener(PUSH_CHANGED_EVENT, handlePushChanged)
+    return () => window.removeEventListener(PUSH_CHANGED_EVENT, handlePushChanged)
+  }, [evaluate])
 
   function dismiss() {
-    window.localStorage.setItem(DISMISS_KEY, String(Date.now()))
+    window.localStorage.setItem(dismissKey(userId), String(Date.now()))
     setMode('hidden')
   }
 
@@ -66,42 +128,57 @@ export function PushOptInPrompt() {
   if (mode === 'hidden') return null
 
   return (
-    <div className="rounded-xl border border-border bg-background-card px-4 py-3">
-      <div className="flex items-start gap-3">
-        <BellRing size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-primary" />
-        <div className="flex-1 min-w-0 space-y-2">
-          {mode === 'done' ? (
-            <p className="text-sm text-foreground">Alerts are on. Mimirr will tell you when this book is ready.</p>
-          ) : mode === 'ios' ? (
-            <p className="text-sm text-foreground-secondary">
-              Want a lock screen alert when this book is ready? Add Mimirr to your Home Screen from the Share menu,
-              then turn on alerts in Settings.
-            </p>
-          ) : (
-            <>
-              <p className="text-sm text-foreground">Get an alert on this device when this book is ready?</p>
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" size="sm" onClick={enable} disabled={busy}>
-                  {busy ? 'Turning on' : 'Turn on alerts'}
-                </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={dismiss} disabled={busy}>
-                  Not now
-                </Button>
+    <div role="region" aria-label="Push alert setup" className="border-b border-border bg-background-card">
+      <div className="w-full max-w-[1440px] mx-auto px-6 md:px-8 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0 sm:flex-1">
+          <Bell size={16} strokeWidth={1.5} className="mt-0.5 shrink-0 text-foreground-muted" />
+          <div className="min-w-0 flex-1">
+            {mode === 'done' ? (
+              <p className="text-sm text-foreground">Push alerts are on for this device</p>
+            ) : mode === 'ios' ? (
+              <p className="text-sm text-foreground-secondary">
+                For lock-screen alerts on iPhone or iPad, tap{' '}
+                <Share size={14} strokeWidth={1.5} aria-label="Share" className="inline-block mx-0.5 -mt-0.5 text-foreground" />{' '}
+                Share, choose Add to Home Screen, and open Mimirr from there
+              </p>
+            ) : (
+              <div>
+                <p className="text-sm text-foreground">
+                  Turn on push alerts on this device to hear when requested books are ready
+                </p>
+                {error && <p className="text-xs text-accent-red mt-1">{error}</p>}
               </div>
-              {error && <p className="text-xs text-accent-red">{error}</p>}
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0 pl-7 sm:pl-0">
+          {mode === 'offer' && (
+            <>
+              <Button type="button" variant="secondary" size="sm" onClick={enable} disabled={busy}>
+                {busy ? 'Turning on' : 'Turn on push alerts'}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={dismiss} disabled={busy}>
+                Not now
+              </Button>
             </>
           )}
+          {mode === 'ios' && (
+            <Button type="button" size="sm" variant="ghost" onClick={dismiss}>
+              Not now
+            </Button>
+          )}
+          {mode === 'done' && (
+            <button
+              type="button"
+              onClick={() => setMode('hidden')}
+              aria-label="Dismiss"
+              className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-foreground-muted hover:text-foreground hover:bg-background-hover transition-colors duration-150 ease-unslop"
+            >
+              <X size={16} strokeWidth={1.5} />
+            </button>
+          )}
         </div>
-        {mode !== 'offer' && (
-          <button
-            type="button"
-            onClick={dismiss}
-            aria-label="Dismiss"
-            className="h-7 w-7 inline-flex items-center justify-center rounded-md text-foreground-muted hover:text-foreground hover:bg-background-hover transition-colors duration-150 ease-unslop"
-          >
-            <X size={14} strokeWidth={1.5} />
-          </button>
-        )}
       </div>
     </div>
   )

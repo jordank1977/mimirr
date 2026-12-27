@@ -382,6 +382,75 @@ async function verifyUserNotificationsUpgradeAndIdempotency(): Promise<void> {
   }
 }
 
+async function verifyGranularNotificationPreferencesUpgradeAndIdempotency(): Promise<void> {
+  const client = createClient({ url: ':memory:' })
+  try {
+    await runAllStartupMigrations(client, silentLogger)
+    await client.execute(`DROP TABLE user_notification_preferences`)
+    await client.execute(`CREATE TABLE user_notification_preferences (
+      id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+      user_id integer NOT NULL,
+      in_app_enabled integer DEFAULT true NOT NULL,
+      push_enabled integer DEFAULT true NOT NULL,
+      email_enabled integer DEFAULT false NOT NULL,
+      notify_ready integer DEFAULT true NOT NULL,
+      notify_admin_requests integer DEFAULT true NOT NULL,
+      notify_admin_errors integer DEFAULT true NOT NULL,
+      created_at integer DEFAULT (unixepoch()) NOT NULL,
+      updated_at integer DEFAULT (unixepoch()) NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE no action ON DELETE cascade
+    )`)
+    await client.execute(
+      `CREATE UNIQUE INDEX user_notification_preferences_user_id_unique ON user_notification_preferences (user_id)`
+    )
+
+    await client.execute(
+      `INSERT INTO users (id, username, email, password_hash, role) VALUES (1, 'admin', 'admin@example.com', 'hash', 'admin'), (2, 'reader', 'reader@example.com', 'hash', 'user')`
+    )
+    await client.execute(
+      `INSERT INTO user_notification_preferences (user_id, notify_ready, notify_admin_requests, notify_admin_errors) VALUES (1, 1, 1, 0), (2, 0, 1, 1)`
+    )
+
+    await runAllStartupMigrations(client, silentLogger)
+
+    const readerRow = await client.execute(
+      `SELECT notify_kindle_ready, notify_booklore_ready, notify_audiobook_ready, confirm_audiobookshelf, notify_request_approved, notify_request_declined, notify_kindle_failure FROM user_notification_preferences WHERE user_id = 2`
+    )
+    assert.strictEqual(Number(readerRow.rows[0].notify_kindle_ready), 0)
+    assert.strictEqual(Number(readerRow.rows[0].notify_booklore_ready), 0)
+    assert.strictEqual(Number(readerRow.rows[0].notify_audiobook_ready), 0)
+    assert.strictEqual(Number(readerRow.rows[0].confirm_audiobookshelf), 1)
+    assert.strictEqual(Number(readerRow.rows[0].notify_request_approved), 0)
+    assert.strictEqual(Number(readerRow.rows[0].notify_request_declined), 1)
+    assert.strictEqual(Number(readerRow.rows[0].notify_kindle_failure), 1)
+
+    const adminRow = await client.execute(
+      `SELECT notify_admin_new_requests, notify_admin_cancelled_requests, notify_admin_bookshelf_errors, notify_admin_kindle_errors, notify_admin_unverified FROM user_notification_preferences WHERE user_id = 1`
+    )
+    assert.strictEqual(Number(adminRow.rows[0].notify_admin_new_requests), 1)
+    assert.strictEqual(Number(adminRow.rows[0].notify_admin_cancelled_requests), 1)
+    assert.strictEqual(Number(adminRow.rows[0].notify_admin_bookshelf_errors), 0)
+    assert.strictEqual(Number(adminRow.rows[0].notify_admin_kindle_errors), 0)
+    assert.strictEqual(Number(adminRow.rows[0].notify_admin_unverified), 0)
+
+    await client.execute(
+      `UPDATE user_notification_preferences SET confirm_audiobookshelf = 0, notify_request_approved = 1 WHERE user_id = 2`
+    )
+    await runAllStartupMigrations(client, silentLogger)
+
+    const afterRerun = await client.execute(
+      `SELECT confirm_audiobookshelf, notify_request_approved FROM user_notification_preferences WHERE user_id = 2`
+    )
+    assert.strictEqual(Number(afterRerun.rows[0].confirm_audiobookshelf), 0)
+    assert.strictEqual(Number(afterRerun.rows[0].notify_request_approved), 1)
+
+    await assertZeroDrizzleDiff(client, 'Check 6 (Granular notification preferences upgrade & idempotency)')
+    process.stdout.write('[Schema Sensor] PASS Check 6: Granular notification preferences upgrade & idempotency\n')
+  } finally {
+    client.close()
+  }
+}
+
 async function main(): Promise<void> {
   verifyStaticEntrypointAndIsolation()
   await verifyFreshDatabaseParity()
@@ -389,6 +458,7 @@ async function main(): Promise<void> {
   await verifyDualInstanceToKindleAndIdempotency()
   await verifyAutoApproveUpgradeAndIdempotency()
   await verifyUserNotificationsUpgradeAndIdempotency()
+  await verifyGranularNotificationPreferencesUpgradeAndIdempotency()
   process.stdout.write('[Schema Sensor] ALL CHECKS PASSED\n')
 }
 

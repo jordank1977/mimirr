@@ -191,6 +191,8 @@ mimirr.yourdomain.com {
 
 ## Database Backup
 
+Back up the whole `mimirr-data` volume, not only `db.sqlite`. Mimirr encrypts saved passwords and API keys with the key file `config/encryption.key`. A database restored without that file cannot read them, so you must re-enter the Bookshelf, Kindle, BookLore, and Audiobookshelf credentials.
+
 ### Backup SQLite Database
 
 ```bash
@@ -280,6 +282,8 @@ docker-compose down
 docker tag mimirr:previous mimirr:latest
 docker-compose up -d
 ```
+
+Builds from 2026-12-26 onward store the Bookshelf API keys encrypted. If you roll back to an older build, it cannot read them and Bookshelf returns HTTP 401. Re-enter both API keys under **Settings → Bookshelf** after the rollback.
 
 ## Monitoring
 

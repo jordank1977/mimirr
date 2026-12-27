@@ -2,6 +2,7 @@
 import { logToClient } from '@/lib/utils/client-logger'
 
 import { useCallback, useEffect, useState } from 'react'
+import { ChevronDown, GripVertical, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -70,39 +71,32 @@ function SortableProfile({ profile, onToggle }: SortableProfileProps) {
     <div
       ref={setNodeRef}
       style={style}
-      className="flex items-center gap-3 p-3 bg-background-secondary rounded-md border border-border"
+      className="flex items-center gap-3 p-3 bg-background-deep rounded-lg border border-border"
     >
       <button
         type="button"
-        className="cursor-grab active:cursor-grabbing touch-none p-1 hover:bg-background-tertiary rounded"
+        aria-label={`Reorder ${profile.profileName}`}
+        className="cursor-grab active:cursor-grabbing touch-none p-1 hover:bg-background-hover rounded-md text-foreground-muted hover:text-foreground transition-colors duration-150 ease-unslop"
         {...attributes}
         {...listeners}
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="20"
-          height="20"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="text-foreground-muted"
-        >
-          <line x1="4" x2="20" y1="9" y2="9" />
-          <line x1="4" x2="20" y1="15" y2="15" />
-        </svg>
+        <GripVertical size={16} strokeWidth={1.5} />
       </button>
       <input
+        id={`profile-${profile.profileId}`}
         type="checkbox"
         checked={profile.enabled}
         onChange={(e) => onToggle(profile.profileId, e.target.checked)}
-        className="w-4 h-4 cursor-pointer"
+        className="h-4 w-4 shrink-0 accent-primary cursor-pointer"
       />
-      <span className={profile.enabled ? 'text-foreground' : 'text-foreground-muted line-through'}>
+      <label
+        htmlFor={`profile-${profile.profileId}`}
+        className={`text-sm select-none cursor-pointer ${
+          profile.enabled ? 'text-foreground' : 'text-foreground-muted line-through'
+        }`}
+      >
         {profile.profileName}
-      </span>
+      </label>
     </div>
   )
 }
@@ -114,43 +108,37 @@ interface BookshelfSettingsPanelProps {
 const INSTANCE_COPY = {
   ebook: {
     badge: 'eBook Instance',
-    badgeClass:
-      'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30',
-    bannerBorder: 'border-l-4 border-l-blue-500',
-    title: 'Bookshelf (eBooks) Configuration',
+    formatLabel: 'eBooks · EPUB, MOBI, PDF, AZW3',
+    title: 'Bookshelf (eBooks)',
     description:
-      'Configure the Readarr / Bookshelf instance dedicated to managing and downloading your eBook library (EPUB, MOBI, PDF, AZW3).',
-    urlLabel: 'Bookshelf (eBooks) URL',
-    urlPlaceholder: 'http://localhost:8787',
-    apiKeyPlaceholder: 'Your eBooks Bookshelf API key',
+      'Connect the Bookshelf or Readarr server that downloads and manages your eBook library.',
+    urlLabel: 'Server URL',
+    urlPlaceholder: 'http://bookshelf-ebooks:8787',
+    apiKeyPlaceholder: 'Paste your eBooks Bookshelf API key',
     profilesDescription:
-      'Enable/disable eBook quality profiles and reorder them. Enabled profiles appear in the unified book request dropdown and route requests to this eBook instance.',
-    scanTitle: 'Scan Bookshelf (eBooks) Library',
+      'Turn on the eBook formats readers can request and drag to set their display order.',
+    scanTitle: 'Library sync',
     scanDescription:
-      'Run a full Baseline Sync against your eBook Readarr / Bookshelf library.',
+      'Run a full baseline scan against your eBook Bookshelf library.',
     aboutTitle: 'About Bookshelf (eBooks)',
-    aboutDescription:
-      'Dedicated Readarr / Bookshelf instance for digital eBook formats.',
+    aboutDescription: 'How Mimirr routes eBook requests to this server',
   },
   audiobook: {
     badge: 'Audiobook Instance',
-    badgeClass:
-      'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30',
-    bannerBorder: 'border-l-4 border-l-purple-500',
-    title: 'Bookshelf (Audiobooks) Configuration',
+    formatLabel: 'Audiobooks · M4B, MP3, FLAC',
+    title: 'Bookshelf (Audiobooks)',
     description:
-      'Configure the Readarr / Bookshelf instance dedicated to managing and downloading your Audiobook library (M4B, MP3, FLAC).',
-    urlLabel: 'Bookshelf (Audiobooks) URL',
-    urlPlaceholder: 'http://localhost:8788',
-    apiKeyPlaceholder: 'Your Audiobooks Bookshelf API key',
+      'Connect the Bookshelf or Readarr server that downloads and manages your audiobook library.',
+    urlLabel: 'Server URL',
+    urlPlaceholder: 'http://bookshelf-audio:8788',
+    apiKeyPlaceholder: 'Paste your Audiobooks Bookshelf API key',
     profilesDescription:
-      'Enable/disable Audiobook quality profiles and reorder them. Enabled profiles appear in the unified book request dropdown and route requests to this Audiobook instance.',
-    scanTitle: 'Scan Bookshelf (Audiobooks) Library',
+      'Turn on the audiobook formats readers can request and drag to set their display order.',
+    scanTitle: 'Library sync',
     scanDescription:
-      'Run a full Baseline Sync against your Audiobook Readarr / Bookshelf library.',
+      'Run a full baseline scan against your audiobook Bookshelf library.',
     aboutTitle: 'About Bookshelf (Audiobooks)',
-    aboutDescription:
-      'Dedicated Readarr / Bookshelf instance for spoken-word Audiobook formats.',
+    aboutDescription: 'How Mimirr routes audiobook requests to this server',
   },
 } as const
 
@@ -326,8 +314,8 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
         throw new Error(data.error || 'Failed to start scan')
       }
 
-      setSyncJob({ status: 'scanning', currentLogMessage: 'Initializing scan...' })
-      setScanMessage({ type: 'success', text: 'Scan started successfully.' })
+      setSyncJob({ status: 'scanning', currentLogMessage: 'Initializing scan' })
+      setScanMessage({ type: 'success', text: 'Scan started.' })
     } catch (e) {
       const errorText = e instanceof Error ? e.message : 'Failed to start scan'
       setScanMessage({ type: 'error', text: errorText })
@@ -391,7 +379,7 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
     setTesting(true)
     setTestStatus({
       type: 'testing',
-      message: 'Testing connection...',
+      message: 'Testing connection',
     })
 
     try {
@@ -407,9 +395,10 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
         throw new Error(data.error || 'Connection test failed')
       }
 
+      const profileCount = data.profileCount || 0
       setTestStatus({
         type: 'success',
-        message: `Connected successfully! Found ${data.profileCount || 0} quality profiles.`,
+        message: `Connected. Found ${profileCount} quality profile${profileCount === 1 ? '' : 's'}.`,
       })
       logToClient('info', 'Bookshelf connection test successful', { instance })
 
@@ -483,7 +472,7 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
 
       setMessage({
         type: 'success',
-        text: `${copy.title.replace(' Configuration', '')} settings saved successfully!`,
+        text: `${copy.title} settings saved.`,
       })
 
       const savedSettings = { url: formData.url, apiKey: '' }
@@ -493,7 +482,7 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
 
       setScanMessage(null)
       setStartingScan(false)
-      setSyncJob({ status: 'scanning', currentLogMessage: 'Initializing background sync...' })
+      setSyncJob({ status: 'scanning', currentLogMessage: 'Starting background sync' })
 
       await fetchQualityProfiles()
     } catch (error) {
@@ -515,40 +504,50 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
-        <p className="text-foreground-muted">Loading...</p>
+        <p className="text-sm text-foreground-muted">Loading Bookshelf settings</p>
       </div>
     )
   }
 
   return (
     <div className="space-y-8">
-      <Card className={copy.bannerBorder}>
+      <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle>{copy.title}</CardTitle>
-            <span
-              className={`px-2.5 py-0.5 text-xs font-semibold rounded-full border ${copy.badgeClass}`}
-            >
-              {copy.badge}
-            </span>
+            <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
+              <span className="text-foreground-muted">{copy.formatLabel}</span>
+              <span
+                className={`inline-flex items-center gap-1.5 ${
+                  isConfigured ? 'text-foreground-secondary' : 'text-foreground-muted'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isConfigured ? 'bg-accent-green' : 'bg-foreground-muted/50'
+                  }`}
+                />
+                {isConfigured ? 'Configured' : 'Not configured'}
+              </span>
+            </div>
           </div>
           <CardDescription>{copy.description}</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
             {message && (
-              <div
-                className={`px-4 py-3 rounded-md ${
-                  message.type === 'success'
-                    ? 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-600 dark:text-green-400'
-                    : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400'
+              <p
+                role="status"
+                className={`text-sm ${
+                  message.type === 'success' ? 'text-accent-green' : 'text-accent-red'
                 }`}
               >
                 {message.text}
-              </div>
+              </p>
             )}
 
             <Input
+              id={`${instance}-bookshelf-url`}
               label={copy.urlLabel}
               type="url"
               placeholder={copy.urlPlaceholder}
@@ -560,11 +559,13 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
             />
 
             <Input
-              label="API Key"
+              id={`${instance}-bookshelf-api-key`}
+              label="API key"
               type="password"
+              autoComplete="new-password"
               placeholder={
                 hasApiKey
-                  ? '•••••••••••••••• (Saved — leave blank to keep)'
+                  ? 'Saved. Leave blank to keep it.'
                   : copy.apiKeyPlaceholder
               }
               value={formData.apiKey}
@@ -574,33 +575,31 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
               required={!hasApiKey}
             />
 
-            <div className="bg-background-secondary border border-border rounded-md overflow-hidden">
+            <div className="bg-background-deep border border-border rounded-lg overflow-hidden">
               <button
                 type="button"
+                aria-expanded={showApiKeyHelp}
                 onClick={() => setShowApiKeyHelp(!showApiKeyHelp)}
-                className="w-full px-4 py-3 flex items-center justify-between hover:bg-background-tertiary transition-colors"
+                className="w-full px-4 py-3 flex items-center justify-between hover:bg-background-hover transition-colors duration-150 ease-unslop"
               >
                 <span className="font-medium text-foreground text-sm">
                   How to find your Bookshelf API key
                 </span>
-                <svg
-                  className={`w-5 h-5 text-foreground-muted transition-transform ${
+                <ChevronDown
+                  size={16}
+                  strokeWidth={1.5}
+                  className={`text-foreground-muted transition-transform duration-150 ease-unslop ${
                     showApiKeyHelp ? 'rotate-180' : ''
                   }`}
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
+                />
               </button>
               {showApiKeyHelp && (
-                <div className="px-4 pb-4 pt-1">
-                  <ol className="list-decimal list-inside space-y-1 text-sm text-foreground-muted">
-                    <li>Open this Bookshelf / Readarr web interface</li>
+                <div className="px-4 pb-4 pt-1 border-t border-border">
+                  <ol className="list-decimal list-inside space-y-1.5 text-sm text-foreground-muted pt-3">
+                    <li>Open this Bookshelf or Readarr web interface</li>
                     <li>Go to Settings → General</li>
-                    <li>Find the API Key section</li>
-                    <li>Copy the API key and paste it above</li>
+                    <li>Find the API key section</li>
+                    <li>Copy the key and paste it above</li>
                   </ol>
                 </div>
               )}
@@ -608,60 +607,42 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
 
             {testStatus && (
               <div
-                className={`px-4 py-3 rounded-md ${
+                role="status"
+                className={`flex items-center gap-2 text-sm ${
                   testStatus.type === 'testing'
-                    ? 'bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400'
+                    ? 'text-foreground-secondary'
                     : testStatus.type === 'success'
-                    ? 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-600 dark:text-green-400'
-                    : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400'
+                    ? 'text-accent-green'
+                    : 'text-accent-red'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  {testStatus.type === 'testing' && (
-                    <div className="animate-spin rounded-full h-4 w-4 border-2 border-blue-600 border-t-transparent" />
-                  )}
-                  {testStatus.type === 'success' && (
-                    <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                      <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                    </svg>
-                  )}
-                  {testStatus.type === 'error' && (
-                    <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                      <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
-                    </svg>
-                  )}
-                  <span>{testStatus.message}</span>
-                </div>
+                {testStatus.type === 'testing' && (
+                  <Loader2 size={14} strokeWidth={1.5} className="animate-spin motion-reduce:animate-none shrink-0" />
+                )}
+                <span>{testStatus.message}</span>
               </div>
             )}
 
             {hasUnsavedChanges && (
-              <div className="px-4 py-3 rounded-md bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 text-yellow-600 dark:text-yellow-400">
-                <div className="flex items-center gap-2">
-                  <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-                  </svg>
-                  <span>You have unsaved changes</span>
-                </div>
-              </div>
+              <p className="text-xs text-accent-yellow">
+                You have unsaved changes
+              </p>
             )}
 
-            <div className="flex gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <Button
                 type="button"
                 variant="outline"
                 onClick={handleTestConnection}
                 disabled={testing || saving || !formData.url || !hasUsableApiKey}
-                className="flex-1"
               >
-                {testing ? 'Testing...' : 'Test Connection'}
+                {testing ? 'Testing' : 'Test connection'}
               </Button>
               <Button
                 type="submit"
                 disabled={saving || testing || (!hasUnsavedChanges && testStatus?.type !== 'success')}
-                className="flex-1"
               >
-                {saving ? 'Saving...' : 'Save'}
+                {saving ? 'Saving' : 'Save'}
               </Button>
             </div>
           </form>
@@ -671,14 +652,14 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
       {qualityProfiles.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Quality Profiles ({copy.badge})</CardTitle>
+            <CardTitle>Quality profiles</CardTitle>
             <CardDescription>{copy.profilesDescription}</CardDescription>
           </CardHeader>
           <CardContent>
             {profilesLoading ? (
-              <div className="text-center py-4 text-foreground-muted">
-                Loading profiles...
-              </div>
+              <p className="text-sm text-foreground-muted py-2">
+                Loading quality profiles
+              </p>
             ) : (
               <DndContext
                 sensors={sensors}
@@ -723,70 +704,69 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
               }
             >
               {startingScan
-                ? 'Starting...'
+                ? 'Starting scan'
                 : syncJob && syncJob.status === 'scanning'
-                  ? 'Background Scan Active...'
-                  : 'Scan Library'}
+                  ? 'Scan in progress'
+                  : 'Scan library'}
             </Button>
 
             {hasUnsavedChanges ? (
-              <p className="text-sm text-yellow-600 dark:text-yellow-400">
-                You have unsaved changes that must be saved before scanning.
+              <p className="text-xs text-accent-yellow">
+                Save your connection changes before scanning.
               </p>
             ) : !isConfigured ? (
-              <p className="text-sm text-yellow-600 dark:text-yellow-400">
-                You must configure and save your connection settings before scanning.
+              <p className="text-xs text-accent-yellow">
+                Save your connection settings before scanning.
               </p>
             ) : testStatus?.type === 'error' ? (
-              <p className="text-sm text-red-600 dark:text-red-400">
-                Cannot scan because the current connection test failed.
+              <p className="text-xs text-accent-red">
+                Fix the connection error before scanning.
               </p>
             ) : null}
 
             {scanMessage && (
-              <div
-                className={`px-4 py-3 rounded-md text-sm ${
-                  scanMessage.type === 'success'
-                    ? 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-600 dark:text-green-400'
-                    : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400'
+              <p
+                role="status"
+                className={`text-sm ${
+                  scanMessage.type === 'success' ? 'text-accent-green' : 'text-accent-red'
                 }`}
               >
                 {scanMessage.text}
-              </div>
+              </p>
             )}
 
             {syncJob && syncJob.status !== 'idle' && (
-              <div className="bg-background-secondary p-4 rounded-md border border-border space-y-3">
+              <div className="bg-background-deep p-4 rounded-lg border border-border space-y-3">
                 <div className="flex justify-between items-center text-sm font-medium">
-                  <span className="capitalize">{syncJob.status}</span>
+                  <span className="capitalize text-foreground">{syncJob.status}</span>
                   {(syncJob.totalBooks ?? 0) > 0 && (
-                    <span>
+                    <span className="font-mono text-xs tabular-nums text-foreground-secondary">
                       {syncJob.processedBooks} / {syncJob.totalBooks}
                     </span>
                   )}
                 </div>
 
                 {(syncJob.totalBooks ?? 0) > 0 && (
-                  <div className="w-full bg-background-tertiary rounded-full h-2">
+                  <div className="w-full bg-background-hover rounded-full h-1.5 overflow-hidden">
                     <div
-                      className="bg-primary h-2 rounded-full transition-all duration-300"
+                      className="bg-primary h-1.5 w-full rounded-full origin-left transition-transform duration-200 ease-unslop motion-reduce:transition-none"
                       style={{
-                        width: `${Math.min(
-                          100,
+                        transform: `scaleX(${Math.min(
+                          1,
                           Math.max(
                             0,
-                            ((syncJob.processedBooks ?? 0) / (syncJob.totalBooks ?? 1)) * 100
+                            (syncJob.processedBooks ?? 0) / (syncJob.totalBooks ?? 1)
                           )
-                        )}%`,
+                        )})`,
                       }}
                     />
                   </div>
                 )}
 
-                <div className="font-mono text-xs text-foreground-muted bg-background p-2 rounded max-h-32 overflow-y-auto whitespace-pre-wrap flex flex-col gap-1">
-                  <div>{syncJob.currentLogMessage || 'Waiting for logs...'}</div>
+                <div className="font-mono text-xs text-foreground-muted bg-background-card border border-border p-3 rounded-md max-h-32 overflow-y-auto whitespace-pre-wrap flex flex-col gap-1">
+                  <div>{syncJob.currentLogMessage || 'Waiting for log output'}</div>
                   {syncJob.activityLog && (
-                    <div className="border-t border-border-dim pt-2 mt-1">
+                    <div className="border-t border-border pt-2 mt-1">
                       {(() => {
                         try {
                           const logs = JSON.parse(syncJob.activityLog)
@@ -796,7 +776,7 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
                                   key={i}
                                   className={
                                     log.includes('[Partial Import]')
-                                      ? 'text-yellow-500'
+                                      ? 'text-accent-yellow'
                                       : ''
                                   }
                                 >
@@ -822,28 +802,26 @@ export function BookshelfSettingsPanel({ instance }: BookshelfSettingsPanelProps
           <CardTitle>{copy.aboutTitle}</CardTitle>
           <CardDescription>{copy.aboutDescription}</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 text-sm text-foreground-muted">
+        <CardContent className="space-y-3 text-sm text-foreground-secondary">
           <p>
-            When you approve a request using a quality profile from this instance,
-            Mimirr will automatically send it to this Bookshelf / Readarr server for
-            download. It will then:
+            When an approved request uses a profile from this server, Mimirr sends it here and tracks its progress:
           </p>
-          <ul className="list-disc list-inside space-y-1 ml-4">
-            <li>Search for the book using configured indexers</li>
-            <li>Download the book in your preferred format</li>
-            <li>Organize and rename the file</li>
-            <li>Add it to your library</li>
+          <ul className="list-disc list-inside space-y-1.5 text-foreground-muted">
+            <li>Searches your configured indexers</li>
+            <li>Downloads the requested format</li>
+            <li>Organizes and renames files into your library folder</li>
           </ul>
-          <p className="pt-2">
-            Learn more:{' '}
+          <p className="pt-1 text-foreground-muted">
+            Learn more at{' '}
             <a
               href="https://github.com/pennydreadful/bookshelf"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-primary hover:underline"
+              className="text-primary hover:text-primary-hover"
             >
               Bookshelf on GitHub
             </a>
+            .
           </p>
         </CardContent>
       </Card>

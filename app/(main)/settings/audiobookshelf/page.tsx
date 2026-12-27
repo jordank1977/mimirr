@@ -13,7 +13,6 @@ interface Library {
 }
 
 interface FormState {
-  enabled: boolean
   url: string
   apiKey: string
   libraryId: string
@@ -22,7 +21,7 @@ interface FormState {
 
 type Status = { type: 'success' | 'error'; text: string } | null
 
-const EMPTY: FormState = { enabled: false, url: '', apiKey: '', libraryId: '', publicUrl: '' }
+const EMPTY: FormState = { url: '', apiKey: '', libraryId: '', publicUrl: '' }
 
 export default function AudiobookshelfSettingsPage() {
   const [form, setForm] = useState<FormState>(EMPTY)
@@ -40,7 +39,6 @@ export default function AudiobookshelfSettingsPage() {
         if (!response.ok) throw new Error('Failed to load settings')
         const data = await response.json()
         setForm({
-          enabled: Boolean(data.enabled),
           url: data.url || '',
           apiKey: '',
           libraryId: data.libraryId || '',
@@ -100,7 +98,6 @@ export default function AudiobookshelfSettingsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          enabled: form.enabled,
           url: form.url,
           libraryId: form.libraryId,
           publicUrl: form.publicUrl,
@@ -136,29 +133,13 @@ export default function AudiobookshelfSettingsPage() {
         <CardHeader>
           <CardTitle>Audiobookshelf</CardTitle>
           <CardDescription>
-            Mimirr asks Audiobookshelf to scan after an audiobook downloads, then alerts the reader once the title
-            appears in the library. Mimirr only scans and reads; it never edits or deletes anything in
+            Mimirr triggers an Audiobookshelf library scan after an audiobook downloads and checks when the title is
+            indexed for reader alerts. Mimirr only scans and reads; it never edits or deletes anything in
             Audiobookshelf.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSave} className="space-y-6">
-            <div className="flex items-start gap-3">
-              <input
-                id="abs-enabled"
-                type="checkbox"
-                checked={form.enabled}
-                onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
-                className="mt-0.5 h-4 w-4 accent-primary cursor-pointer"
-              />
-              <label htmlFor="abs-enabled" className="cursor-pointer">
-                <span className="block text-sm font-medium text-foreground">Confirm audiobooks in Audiobookshelf</span>
-                <span className="block text-xs text-foreground-muted mt-0.5">
-                  When off, Mimirr alerts readers as soon as Bookshelf finds the audiobook files.
-                </span>
-              </label>
-            </div>
-
             <Input
               label="Server URL"
               type="url"
@@ -179,7 +160,7 @@ export default function AudiobookshelfSettingsPage() {
               />
               <p className="text-xs text-foreground-muted">
                 Create the key in Audiobookshelf under Settings → API Keys, and assign it to an admin user so it can
-                start scans.
+                start scans
               </p>
             </div>
 
@@ -192,7 +173,8 @@ export default function AudiobookshelfSettingsPage() {
                   id="abs-library"
                   value={form.libraryId}
                   onChange={(e) => setForm({ ...form, libraryId: e.target.value })}
-                  className="flex h-10 w-full rounded-lg border border-border bg-background-deep px-3 text-sm text-foreground hover:border-border-light focus:outline-none focus:border-primary"
+                  required
+                  className="flex h-10 w-full rounded-lg border border-border bg-background-deep px-3 text-sm text-foreground hover:border-border-light focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/60 transition-[border-color,box-shadow] duration-150 ease-unslop"
                 >
                   <option value="">Test the connection to load libraries</option>
                   {libraries.map((library) => (
@@ -226,7 +208,7 @@ export default function AudiobookshelfSettingsPage() {
               </p>
             )}
 
-            <Button type="submit" disabled={saving || testing}>
+            <Button type="submit" disabled={saving || testing || !form.libraryId}>
               {saving ? 'Saving' : 'Save'}
             </Button>
           </form>

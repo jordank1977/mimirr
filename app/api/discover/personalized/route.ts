@@ -7,35 +7,50 @@ import { logger } from '@/lib/utils/logger'
 
 export const dynamic = 'force-dynamic'
 
+const STALE_PREFERENCES_MS = 12 * 60 * 60 * 1000 // 12 hours
+
 /**
  * GET /api/discover/personalized - Get personalized book recommendations
- * Returns three sections: Popular Books for You, New Books for You, Authors You Might Enjoy
+ * Returns three sections: Popular in your library, New and upcoming, Authors you might like
  */
 async function getHandler(request: NextRequest) {
   try {
     const payload = await requireAuth(request)
 
     const { searchParams } = new URL(request.url)
-    const limit = parseInt(searchParams.get('limit') || '10')
+    const parsedLimit = parseInt(searchParams.get('limit') || '10', 10)
+    const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 50) : 10
 
     // Check if user has preferences (which means they have requests)
     const prefs = await RecommendationService.getUserPreferences(payload.userId)
 
     if (!prefs || prefs.totalRequests === 0) {
-      // User has no requests yet
+      if (!prefs) {
+        RecommendationService.updateUserPreferences(payload.userId).catch((err) =>
+          logger.error('Failed to background initialize preferences', {
+            userId: payload.userId,
+            error: err instanceof Error ? err.message : err,
+          })
+        )
+      }
+      const popularForYou = await RecommendationService.getHouseholdPopularBooks(
+        limit,
+        payload.userId
+      )
       return NextResponse.json({
         hasRequests: false,
-        popularForYou: [],
+        popularForYou,
         newForYou: [],
         authorsForYou: [],
       })
     }
 
-    // Force refresh if cached data is old (pre-rating-fix)
-    const ratingFixDate = new Date('2026-03-02T22:00:00Z')
-    if (prefs.updatedAt < ratingFixDate) {
-      logger.info('Forcing recommendation refresh due to old cache (pre-rating-fix)', { userId: payload.userId })
-      // Trigger background update but continue with current results for immediate response
+    // Refresh in the background when cached shelves are older than 12 hours
+    if (Date.now() - prefs.updatedAt.getTime() > STALE_PREFERENCES_MS) {
+      logger.info('Refreshing stale recommendation cache in background', {
+        userId: payload.userId,
+        updatedAt: prefs.updatedAt,
+      })
       RecommendationService.updateUserPreferences(payload.userId).catch(err => 
         logger.error('Failed to background update preferences', { userId: payload.userId, error: err instanceof Error ? err.message : err })
       )
@@ -61,7 +76,8 @@ async function getHandler(request: NextRequest) {
     if (prefs.recommendedAuthorBooks) {
       // Authors are stored as JSON array of Author objects
       try {
-        authorsForYou = JSON.parse(prefs.recommendedAuthorBooks)
+        const parsedAuthors = JSON.parse(prefs.recommendedAuthorBooks)
+        authorsForYou = Array.isArray(parsedAuthors) ? parsedAuthors.slice(0, limit) : []
       } catch (error) {
         logger.error('Failed to parse recommended authors', { error: error instanceof Error ? error.message : error, userId: payload.userId })
         authorsForYou = []

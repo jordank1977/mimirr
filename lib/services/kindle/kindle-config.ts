@@ -185,7 +185,8 @@ export async function getAdminMaskedKindleSettings(): Promise<AdminMaskedKindleS
 
 /**
  * Validate and persist Kindle SMTP & mount settings into `settings` (`category: 'kindle'`).
- * Preserves the existing encrypted `kindle_smtp_password` when `smtpPassword` is omitted or blank.
+ * Preserves the existing encrypted `kindle_smtp_password` when `smtpPassword` is omitted or blank,
+ * unless `clearSmtpPassword` is true, which removes it.
  */
 export async function saveKindleSettings(
   input: KindleSettingsInput,
@@ -208,11 +209,18 @@ export async function saveKindleSettings(
   ]
 
   const providedPassword = validated.smtpPassword ?? ''
+  const passwordRequiredError =
+    'SMTP password is required when SMTP username is configured and Kindle delivery is enabled.'
   if (providedPassword.length > 0) {
     entries.push({
       key: KINDLE_SETTING_KEYS.smtpPassword,
       value: encrypt(providedPassword),
     })
+  } else if (validated.clearSmtpPassword) {
+    if (validated.enabled && validated.smtpUsername) {
+      throw new Error(passwordRequiredError)
+    }
+    entries.push({ key: KINDLE_SETTING_KEYS.smtpPassword, value: '' })
   } else if (validated.enabled && validated.smtpUsername) {
     const existing = await db
       .select()
@@ -222,9 +230,7 @@ export async function saveKindleSettings(
 
     const existingPlaintext = existing[0]?.value ? decrypt(existing[0].value) : ''
     if (!existingPlaintext) {
-      throw new Error(
-        'SMTP password is required when SMTP username is configured and Kindle delivery is enabled.'
-      )
+      throw new Error(passwordRequiredError)
     }
   }
 

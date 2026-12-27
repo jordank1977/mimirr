@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { logToClient } from '@/lib/utils/client-logger'
 import {
+  PUSH_CHANGED_EVENT,
   getCurrentSubscription,
   getPushSupport,
   getThisDeviceId,
@@ -24,8 +25,8 @@ import {
 type Feedback = { type: 'success' | 'error'; text: string } | null
 
 /**
- * User Notification Preferences: this-device push toggle, registered devices,
- * and channel/category rules for the signed-in account.
+ * User Notification Preferences: channel routing, granular alert rules,
+ * and registered push devices for the signed-in account.
  */
 export function UserNotificationSettingsCard() {
   const [account, setAccount] = useState<NotificationAccount | null>(null)
@@ -68,6 +69,11 @@ export function UserNotificationSettingsCard() {
 
   useEffect(() => {
     void load()
+    const handlePushChanged = () => {
+      void load()
+    }
+    window.addEventListener(PUSH_CHANGED_EVENT, handlePushChanged)
+    return () => window.removeEventListener(PUSH_CHANGED_EVENT, handlePushChanged)
   }, [load])
 
   async function handleEnableDevice() {
@@ -89,15 +95,6 @@ export function UserNotificationSettingsCard() {
       setBusy(false)
       await load()
     }
-  }
-
-  async function handleDisableDevice() {
-    setBusy(true)
-    setFeedback(null)
-    await unsubscribeThisDevice()
-    setFeedback({ type: 'success', text: 'Push alerts are off for this device.' })
-    setBusy(false)
-    await load()
   }
 
   async function handleTestDevice(id: number) {
@@ -127,6 +124,7 @@ export function UserNotificationSettingsCard() {
     try {
       if (id === thisDeviceId) {
         await unsubscribeThisDevice()
+        setFeedback({ type: 'success', text: 'Push alerts are off for this device.' })
       } else {
         await fetch('/api/notifications/push/subscribe', {
           method: 'DELETE',
@@ -168,47 +166,51 @@ export function UserNotificationSettingsCard() {
       <CardHeader>
         <CardTitle>Alerts</CardTitle>
         <CardDescription>
-          Mimirr alerts you once a requested book is on your Kindle, in BookLore, or in Audiobookshelf.
+          Choose where Mimirr reaches you and which book, Kindle, and library events send an alert
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-8">
+      <CardContent className="space-y-6">
         {!account || !support ? (
           <p className="text-sm text-foreground-muted">Loading alert settings</p>
         ) : (
           <>
-            <section className="space-y-3">
-              <h4 className="text-sm font-medium text-foreground">This device</h4>
-              <DeviceSection
-                support={support}
-                deviceOn={deviceOn}
-                busy={busy}
-                serverPushEnabled={account.server.pushEnabled}
-                onEnable={handleEnableDevice}
-                onDisable={handleDisableDevice}
-                onTest={thisDeviceId ? () => handleTestDevice(thisDeviceId) : undefined}
-              />
-            </section>
+            <NotificationRulesFields
+              idPrefix="self"
+              rules={account.rules}
+              server={account.server}
+              role={account.role}
+              email={account.email}
+              deviceCount={account.devices.length}
+              disabled={savingRules}
+              onChange={handleRuleChange}
+            />
 
-            <section className="space-y-3">
-              <h4 className="text-sm font-medium text-foreground">Devices with push alerts</h4>
+            <section className="border-t border-border pt-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-medium text-foreground">Push devices</h4>
+                  <p className="text-xs text-foreground-muted mt-0.5">
+                    Browsers and installed Home Screen apps linked to your account
+                  </p>
+                </div>
+                {account.server.pushEnabled &&
+                  support.state === 'ready' &&
+                  support.permission !== 'denied' &&
+                  !deviceOn && (
+                    <Button type="button" variant="secondary" size="sm" onClick={handleEnableDevice} disabled={busy}>
+                      {busy ? 'Turning on' : 'Turn on push on this device'}
+                    </Button>
+                  )}
+              </div>
+
+              <DeviceGuidance support={support} serverPushEnabled={account.server.pushEnabled} />
+
               <NotificationDeviceList
                 devices={account.devices}
                 currentDeviceId={thisDeviceId}
                 busyId={busyDeviceId}
                 onRemove={handleRemoveDevice}
                 onTest={handleTestDevice}
-              />
-            </section>
-
-            <section className="space-y-3">
-              <NotificationRulesFields
-                idPrefix="self"
-                rules={account.rules}
-                server={account.server}
-                role={account.role}
-                email={account.email}
-                disabled={savingRules}
-                onChange={handleRuleChange}
               />
             </section>
           </>
@@ -219,51 +221,41 @@ export function UserNotificationSettingsCard() {
   )
 }
 
-interface DeviceSectionProps {
-  support: PushSupport
-  deviceOn: boolean
-  busy: boolean
-  serverPushEnabled: boolean
-  onEnable: () => void
-  onDisable: () => void
-  onTest?: () => void
-}
-
-function DeviceSection({ support, deviceOn, busy, serverPushEnabled, onEnable, onDisable, onTest }: DeviceSectionProps) {
+function DeviceGuidance({ support, serverPushEnabled }: { support: PushSupport; serverPushEnabled: boolean }) {
   if (!serverPushEnabled) {
-    return <p className="text-sm text-foreground-muted">An admin turned off push alerts for this server.</p>
+    return <p className="text-xs text-foreground-muted">An admin turned off push alerts for this server</p>
   }
 
   if (support.state === 'ios-browser') {
     return (
       <div className="rounded-lg border border-border bg-background-deep p-4 space-y-3">
         <p className="text-sm text-foreground">
-          On iPhone and iPad, push alerts work only from the Home Screen app.
+          On iPhone and iPad, push alerts work only from the Home Screen app
         </p>
         <ol className="space-y-2 text-sm text-foreground-secondary">
           <li className="flex items-center gap-2">
             <span className="font-mono text-[11px] text-foreground-muted">1</span>
             Tap
             <Share size={14} strokeWidth={1.5} aria-label="Share" className="text-foreground" />
-            Share in Safari.
+            Share in Safari
           </li>
           <li className="flex items-center gap-2">
             <span className="font-mono text-[11px] text-foreground-muted">2</span>
-            Tap Add to Home Screen.
+            Tap Add to Home Screen
           </li>
           <li className="flex items-center gap-2">
             <span className="font-mono text-[11px] text-foreground-muted">3</span>
-            Open Mimirr from the Home Screen and come back here.
+            Open Mimirr from the Home Screen and come back here
           </li>
         </ol>
-        <p className="text-xs text-foreground-muted">Email and inbox alerts work in the meantime.</p>
+        <p className="text-xs text-foreground-muted">Email and inbox alerts work in the meantime</p>
       </div>
     )
   }
 
   if (support.state === 'insecure') {
     return (
-      <p className="text-sm text-foreground-muted">
+      <p className="text-xs text-foreground-muted">
         Push alerts need HTTPS. Open Mimirr through its HTTPS address to turn them on. Email and inbox alerts
         still work.
       </p>
@@ -271,40 +263,17 @@ function DeviceSection({ support, deviceOn, busy, serverPushEnabled, onEnable, o
   }
 
   if (support.state === 'unsupported') {
-    return <p className="text-sm text-foreground-muted">This browser does not support push alerts.</p>
+    return <p className="text-xs text-foreground-muted">This browser does not support push alerts</p>
   }
 
   if (support.permission === 'denied') {
     return (
-      <p className="text-sm text-foreground-muted">
+      <p className="text-xs text-foreground-muted">
         Notifications are blocked for Mimirr in this browser. Allow them in the site or system settings, then
         reload this page.
       </p>
     )
   }
 
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      {deviceOn ? (
-        <>
-          <span className="inline-flex items-center gap-2 text-sm text-foreground">
-            <span className="h-1.5 w-1.5 rounded-full bg-accent-green" />
-            Push alerts are on
-          </span>
-          {onTest && (
-            <Button type="button" variant="outline" size="sm" onClick={onTest} disabled={busy}>
-              Send test alert
-            </Button>
-          )}
-          <Button type="button" variant="ghost" size="sm" onClick={onDisable} disabled={busy}>
-            Turn off
-          </Button>
-        </>
-      ) : (
-        <Button type="button" size="sm" onClick={onEnable} disabled={busy}>
-          {busy ? 'Turning on' : 'Turn on push alerts'}
-        </Button>
-      )}
-    </div>
-  )
+  return null
 }

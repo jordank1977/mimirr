@@ -1,5 +1,5 @@
 import { db, requests, users, libraryBooks, bookCache, qualityProfileConfigs, type Request, type NewRequest, type BookshelfInstance } from '@/lib/db'
-import { eq, and, desc, sql, or, inArray } from 'drizzle-orm'
+import { eq, and, desc, sql, or, inArray, ne } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
 import { BookService } from './book.service'
 import { BookshelfService } from './bookshelf.service'
@@ -915,12 +915,23 @@ export class RequestService {
         return { checked: 0, updated: 0, errors: 0, details: [] }
       }
 
-      // Get active requests (pending, processing, approved, downloading, error)
+      // System entries (system_sync placeholders for books added outside Mimirr) are skipped:
+      // Bookshelf already searches for wanted books, and the 15-minute sync keeps their status current.
+      const [systemUser] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.username, 'system_sync'))
+        .limit(1)
+
+      // Get active reader requests (pending, processing, approved, downloading, error)
       const requestsToPoll = await db
         .select()
         .from(requests)
         .where(
-          sql`${requests.status} IN ('pending', 'processing', 'approved', 'downloading', 'error')`
+          and(
+            sql`${requests.status} IN ('pending', 'processing', 'approved', 'downloading', 'error')`,
+            systemUser ? ne(requests.userId, systemUser.id) : undefined
+          )
         )
 
       logger.debug('Found requests to poll', {

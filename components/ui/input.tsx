@@ -12,12 +12,16 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="w-full">
         {label && (
-          <label className="block text-sm font-medium text-foreground mb-2">
+          <label
+            htmlFor={props.id}
+            className="block text-sm font-medium text-foreground mb-2"
+          >
             {label}
           </label>
         )}
         <input
           type={type}
+          suppressHydrationWarning
           className={cn(
             'flex h-10 w-full rounded-lg border border-border bg-background-deep px-3 py-2 text-sm text-foreground',
             'placeholder:text-foreground-muted',

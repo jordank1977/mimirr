@@ -215,6 +215,7 @@ export default function NotificationSettingsPage() {
           </Toggle>
           <div className="space-y-2">
             <Input
+              id="notifications-public-url"
               label="Public Mimirr URL"
               type="url"
               placeholder="https://mimirr.example.org"
@@ -245,6 +246,7 @@ export default function NotificationSettingsPage() {
 
           <div className="space-y-2">
             <Input
+              id="discord-webhook-url"
               label="Webhook URL"
               type="url"
               placeholder="https://discord.com/api/webhooks/"
@@ -267,6 +269,7 @@ export default function NotificationSettingsPage() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <Input
+              id="discord-bot-username"
               label="Bot name"
               type="text"
               placeholder="Mimirr"
@@ -274,6 +277,7 @@ export default function NotificationSettingsPage() {
               onChange={(e) => setSettings({ ...settings, discordBotUsername: e.target.value })}
             />
             <Input
+              id="discord-bot-avatar-url"
               label="Bot avatar URL"
               type="url"
               placeholder="https://"
@@ -282,8 +286,10 @@ export default function NotificationSettingsPage() {
             />
           </div>
 
-          <fieldset className="space-y-4">
-            <legend className="font-mono text-[11px] text-foreground-muted mb-3">Posts</legend>
+          <div role="group" aria-labelledby="discord-posts-heading" className="space-y-4">
+            <h4 id="discord-posts-heading" className="font-mono text-xs text-foreground-muted">
+              Posts
+            </h4>
             {DISCORD_TYPES.map((type) => (
               <Toggle
                 key={type.key}
@@ -299,7 +305,7 @@ export default function NotificationSettingsPage() {
                 }
               />
             ))}
-          </fieldset>
+          </div>
 
           <Button
             type="button"

@@ -52,6 +52,18 @@ const USER_NOTIFICATION_TABLE_STATEMENTS: readonly string[] = [
     \`notify_ready\` integer DEFAULT true NOT NULL,
     \`notify_admin_requests\` integer DEFAULT true NOT NULL,
     \`notify_admin_errors\` integer DEFAULT true NOT NULL,
+    \`notify_kindle_ready\` integer DEFAULT true NOT NULL,
+    \`notify_booklore_ready\` integer DEFAULT true NOT NULL,
+    \`notify_audiobook_ready\` integer DEFAULT true NOT NULL,
+    \`confirm_audiobookshelf\` integer DEFAULT true NOT NULL,
+    \`notify_request_approved\` integer DEFAULT false NOT NULL,
+    \`notify_request_declined\` integer DEFAULT true NOT NULL,
+    \`notify_kindle_failure\` integer DEFAULT true NOT NULL,
+    \`notify_admin_new_requests\` integer DEFAULT true NOT NULL,
+    \`notify_admin_cancelled_requests\` integer DEFAULT true NOT NULL,
+    \`notify_admin_bookshelf_errors\` integer DEFAULT true NOT NULL,
+    \`notify_admin_kindle_errors\` integer DEFAULT true NOT NULL,
+    \`notify_admin_unverified\` integer DEFAULT true NOT NULL,
     \`created_at\` integer DEFAULT (unixepoch()) NOT NULL,
     \`updated_at\` integer DEFAULT (unixepoch()) NOT NULL,
     FOREIGN KEY (\`user_id\`) REFERENCES \`users\`(\`id\`) ON UPDATE no action ON DELETE cascade
@@ -596,6 +608,54 @@ export async function applyUserNotificationsMigration(
     if (!cols.has('ready_destination')) {
       await client.execute(`ALTER TABLE requests ADD COLUMN ready_destination text`)
       log.info('[DB Migration] Added ready_destination column to requests table')
+    }
+  }
+
+  const prefsInfo = await client.execute(`PRAGMA table_info('user_notification_preferences')`)
+  if (prefsInfo.rows.length > 0) {
+    const prefsCols = new Set(prefsInfo.rows.map((row: Row) => String(row.name)))
+    const addedReady = !prefsCols.has('notify_kindle_ready')
+    const addedAdminRequests = !prefsCols.has('notify_admin_new_requests')
+    const addedAdminErrors = !prefsCols.has('notify_admin_bookshelf_errors')
+
+    const granularColumns: ReadonlyArray<[string, 'true' | 'false']> = [
+      ['notify_kindle_ready', 'true'],
+      ['notify_booklore_ready', 'true'],
+      ['notify_audiobook_ready', 'true'],
+      ['confirm_audiobookshelf', 'true'],
+      ['notify_request_approved', 'false'],
+      ['notify_request_declined', 'true'],
+      ['notify_kindle_failure', 'true'],
+      ['notify_admin_new_requests', 'true'],
+      ['notify_admin_cancelled_requests', 'true'],
+      ['notify_admin_bookshelf_errors', 'true'],
+      ['notify_admin_kindle_errors', 'true'],
+      ['notify_admin_unverified', 'true'],
+    ]
+
+    for (const [col, defaultValue] of granularColumns) {
+      if (!prefsCols.has(col)) {
+        await client.execute(
+          `ALTER TABLE user_notification_preferences ADD COLUMN ${col} integer DEFAULT ${defaultValue} NOT NULL`
+        )
+        log.info(`[DB Migration] Added ${col} column to user_notification_preferences table`)
+      }
+    }
+
+    if (addedReady) {
+      await client.execute(
+        `UPDATE user_notification_preferences SET notify_kindle_ready = notify_ready, notify_booklore_ready = notify_ready, notify_audiobook_ready = notify_ready WHERE notify_ready = 0`
+      )
+    }
+    if (addedAdminRequests) {
+      await client.execute(
+        `UPDATE user_notification_preferences SET notify_admin_new_requests = notify_admin_requests, notify_admin_cancelled_requests = notify_admin_requests WHERE notify_admin_requests = 0`
+      )
+    }
+    if (addedAdminErrors) {
+      await client.execute(
+        `UPDATE user_notification_preferences SET notify_admin_bookshelf_errors = notify_admin_errors, notify_admin_kindle_errors = notify_admin_errors, notify_admin_unverified = notify_admin_errors WHERE notify_admin_errors = 0`
+      )
     }
   }
 }

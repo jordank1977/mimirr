@@ -21,9 +21,9 @@ Core architectural mechanics and invariants for Mimirr's server and client loggi
   * `pinoConfig` must explicitly set `base: { pid: process.pid }` so host machine names are never written to log files.
 * **Error Normalization**:
   * `logger.error(message, data)` normalizes raw `Error` instances and nested `{ error: Error }` / `{ err: Error }` properties via `normalizeErrorPayload()` so stack traces serialize cleanly alongside Pino's `stdSerializers.err`.
-* **Key Redaction (`redactFields`)**: fast-redact paths up to `*.*.<key>` depth for `password`, `token`, `apiKey`, plus `accessToken`, `refreshToken`, `passwordHash`, `discordWebhookUrl`, `headers.authorization`, `headers["x-api-key"]`.
+* **Key Redaction (`redactFields`)**: fast-redact paths up to `*.*.<key>` depth for `password`, `token`, `apiKey`, `smtpPassword`, `smtpPass`, `auth`, `endpoint`, `pushEndpoint`, `p256dh`, `email`, `kindleEmail`, `fromEmail`, `recipientEmail`, `testRecipientEmail`, `smtpUsername`, plus `accessToken`, `refreshToken`, `passwordHash`, `privateKeyPem`, `webhookUrl`, `discordWebhookUrl`, `cookie`, `authorization`, `headers.authorization`, `headers["x-api-key"]`. Avoid naming non-PII status fields `email` in log payloads (use `emailStatus`).
 * **Query-String Secrets (`sanitizeLogData`)**: fast-redact only matches *keys*. All `logger.*` methods run the message and top-level string props through `sanitizeLogData()`, masking `apikey|api_key|token|access_token|password=` → `[REDACTED]`. **Trap**: nested strings (depth ≥ 2) are NOT scanned — log a query-stripped URL (e.g. MediaCover `safeTargetUrl`) instead of relying on the sanitizer.
-* **Secrets to UI**: `GET /api/settings/bookshelf` returns `hasApiKey` only; POST/test fall back to the stored key when `apiKey` is blank (BookLore `hasPassword` pattern). Bookshelf key is still plaintext at rest (backlogged in the logging plan §6).
+* **Secrets to UI & At Rest**: `GET /api/settings/bookshelf` returns `hasApiKey` only; POST/test fall back to the stored key when `apiKey` is blank (BookLore `hasPassword` pattern). Bookshelf, Audiobookshelf, BookLore, Kindle SMTP, and VAPID secrets are all encrypted at rest via AES-256-GCM (`lib/crypto.ts`).
 
 ## File Rotation (`pino-roll` v4)
 * **Stream Configuration**:

@@ -6,7 +6,7 @@ import { bookMatches } from '@/lib/utils/title-match'
 import { AudiobookshelfService } from './audiobookshelf.service'
 import { BookLoreService } from './booklore.service'
 import { getKindleConfig } from './kindle/kindle-config'
-import { NotificationService } from './notification.service'
+import { NotificationService, type UserNotificationRules } from './notification.service'
 
 /**
  * Destination-confirmed reader alerts.
@@ -117,6 +117,7 @@ async function notifyReader(
     type: copy.type,
     title: copy.title,
     message: copy.message(candidate.title, candidate.request.instance),
+    instance: candidate.request.instance,
     link: '/requests',
     tag: `request-${candidate.request.id}`,
     externalLink,
@@ -183,8 +184,8 @@ export class ReadyAlertService {
         if (request.instance === 'ebook' && request.sendToKindle && kindleActive) {
           if (request.kindleDeliveryStatus === 'sent') {
             if (await notifyReader(candidate, 'kindle')) result.notified++
-          } else {
-            // Pending/processing deliveries wait; permanent failures go to admins via KindleService
+          } else if (request.kindleDeliveryStatus !== 'failed') {
+            // Pending/processing deliveries wait; permanent failures go to reader + admins via KindleService
             result.waiting++
           }
           continue
@@ -259,7 +260,19 @@ export class ReadyAlertService {
       await AudiobookshelfService.triggerScan(config)
     }
 
+    const distinctUserIds = Array.from(new Set(queue.map((c) => c.request.userId)))
+    const rulesEntries = await Promise.all(
+      distinctUserIds.map(async (uid) => [uid, await NotificationService.getUserRules(uid)] as const)
+    )
+    const rulesByUser = new Map<number, UserNotificationRules>(rulesEntries)
+
     for (const candidate of queue) {
+      const userRules = rulesByUser.get(candidate.request.userId)
+      if (userRules && !userRules.confirmAudiobookshelf) {
+        if (await notifyReader(candidate, 'library')) result.notified++
+        continue
+      }
+
       let match: Awaited<ReturnType<typeof AudiobookshelfService.findAudiobook>> = null
       try {
         match = await AudiobookshelfService.findAudiobook(config, candidate)

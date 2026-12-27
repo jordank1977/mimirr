@@ -12,6 +12,29 @@ const RECONCILIATION_INTERVAL_MS = 15 * 60 * 1000 // 15 minutes
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+type BookshelfStatus = 'available' | 'unreleased' | 'processing'
+
+/**
+ * Map a Bookshelf book to Mimirr's library status.
+ * Returns null when Bookshelf neither has files nor monitors the book (not wanted):
+ * such books get no libraryBooks row and no System entry.
+ */
+function resolveBookshelfStatus(
+  book: {
+    statistics?: { bookFileCount?: number }
+    hasFile?: boolean
+    monitored?: boolean
+    releaseDate?: string | null
+  },
+  now: Date = new Date()
+): BookshelfStatus | null {
+  const hasFiles = (book.statistics?.bookFileCount ?? 0) > 0 || book.hasFile === true
+  if (hasFiles) return 'available'
+  if (book.monitored !== true) return null
+  const releaseDate = book.releaseDate ? new Date(book.releaseDate) : null
+  return releaseDate && releaseDate > now ? 'unreleased' : 'processing'
+}
+
 export class SyncService {
   /**
    * Ensure a System user exists for ghost imports
@@ -362,13 +385,16 @@ export class SyncService {
           }
 
           const hasFiles = readarrBook.statistics?.bookFileCount > 0 || readarrBook.hasFile === true
+          const bookshelfStatus = resolveBookshelfStatus(readarrBook)
+          const isSystemEntry = req.userId === systemUserId
 
-          if (req.userId === systemUserId && !hasFiles) {
-            // Scorched Earth Purge: Check if system_sync request should be purged
+          if (isSystemEntry && bookshelfStatus === null) {
+            // Scorched Earth Purge: Bookshelf no longer monitors this file-less book.
+            // Monitored file-less books keep their System entry (same rule as Ghost Import below).
             orphansToDelete.push(req.id)
             if (req.foreignBookId) scorchForeignIds.add(String(req.foreignBookId))
             if (req.bookId) scorchForeignIds.add(String(req.bookId))
-            logger.info('Identified file-less ghost request for scorched earth purge', {
+            logger.info('Identified unmonitored file-less ghost request for scorched earth purge', {
               requestId: req.id,
               instance,
               bookshelfId: readarrBook.id,
@@ -387,6 +413,18 @@ export class SyncService {
             ) {
               updateFields.qualityProfileId = readarrBook.qualityProfileId
               req.qualityProfileId = readarrBook.qualityProfileId
+            }
+            // System entries skip the 2-minute request checker, so keep their status current here
+            if (
+              isSystemEntry &&
+              bookshelfStatus &&
+              bookshelfStatus !== 'available' &&
+              req.status !== bookshelfStatus
+            ) {
+              updateFields.status = bookshelfStatus
+            }
+            if (isSystemEntry && req.notes?.startsWith('MIMIRR_SEARCHING')) {
+              updateFields.notes = null
             }
             if (hasFiles && req.status !== 'available' && req.status !== 'Available') {
               updateFields.status = 'available'
@@ -607,31 +645,16 @@ export class SyncService {
       const uniqueLibraryBooks = new Map<string, any>()
       for (const book of readarrLibrary) {
         const foreignBookId = String(book.foreignBookId || book.id)
-        const hasFiles = book.statistics?.bookFileCount > 0 || book.hasFile === true
+        const status = resolveBookshelfStatus(book)
 
-        let status = 'unowned'; // Default fallback though it shouldn't hit this if monitored or has files
-
-        if (hasFiles) {
-          status = 'available';
-        } else if (book.monitored) {
-          const releaseDate = book.releaseDate ? new Date(book.releaseDate) : null;
-          const now = new Date();
-
-          if (releaseDate && releaseDate > now) {
-            status = 'unreleased';
-          } else {
-            status = 'processing';
-          }
-        } else {
-          // If neither has files nor monitored, skip inserting into uniqueLibraryBooks
-          // unless it's a manual override, but rule says "Skip unmonitored books without files"
-          // However, to keep legacy behavior of just skipping, we'll continue
+        // Skip unmonitored books without files
+        if (!status) {
           continue;
         }
 
         const existing = uniqueLibraryBooks.get(foreignBookId)
         // Deduplicate: Prioritize the duplicate that has files ('available')
-        if (!existing || status === 'available' || status === 'Available') {
+        if (!existing || status === 'available') {
            uniqueLibraryBooks.set(foreignBookId, {
               instance,
               foreignBookId,
@@ -690,6 +713,87 @@ export class SyncService {
         }
       }
 
+      // 3.6 Cache unmonitored catalog books for Discover shelves
+      try {
+        let loggedSampleFields = false
+        const catalogBooksMap = new Map<string, {
+          id: string
+          title: string
+          author: string | null
+          coverImage: string | null
+          description: string | null
+          publishedDate: string | null
+          pageCount: number | null
+          genres: string | null
+          rating: string | null
+        }>()
+
+        for (const book of readarrLibrary) {
+          if (resolveBookshelfStatus(book) !== null) {
+            continue
+          }
+
+          if (!loggedSampleFields && book && typeof book === 'object') {
+            logger.debug('Catalog book bulk payload sample fields', {
+              instance,
+              fields: Object.keys(book).sort(),
+            })
+            loggedSampleFields = true
+          }
+
+          const foreignBookId = String(book.foreignBookId || book.id || '').trim()
+          const titleStr = typeof book.title === 'string' ? book.title.trim() : ''
+          if (!foreignBookId || !titleStr || uniqueLibraryBooks.has(foreignBookId)) {
+            continue
+          }
+
+          const images: Array<{ remoteUrl?: string | null; url?: string | null }> =
+            Array.isArray(book.images) ? book.images : []
+          const validRemote = images.find(
+            (img) => img?.remoteUrl && img.remoteUrl !== 'null' && img.remoteUrl.startsWith('http')
+          )?.remoteUrl
+          const localUrl = images.find(
+            (img) => img?.url && img.url !== 'null' && img.url !== 'undefined'
+          )?.url
+          const resolvedCover = validRemote || (localUrl ? formatCoverImageUrl(localUrl) : null) || null
+
+          catalogBooksMap.set(foreignBookId, {
+            id: foreignBookId,
+            title: titleStr,
+            author: authorMap.get(book.authorId) || null,
+            coverImage: resolvedCover,
+            description: typeof book.overview === 'string' && book.overview.trim() ? book.overview : null,
+            publishedDate: book.releaseDate ? String(book.releaseDate) : null,
+            pageCount: typeof book.pageCount === 'number' && book.pageCount > 0 ? book.pageCount : null,
+            genres: Array.isArray(book.genres) ? JSON.stringify(book.genres) : null,
+            rating: book.ratings?.value ? String(book.ratings.value) : null,
+          })
+        }
+
+        const catalogBooksToUpsert = Array.from(catalogBooksMap.values())
+        const chunkSize = 100
+        for (let i = 0; i < catalogBooksToUpsert.length; i += chunkSize) {
+          const chunk = catalogBooksToUpsert.slice(i, i + chunkSize)
+          await db.insert(bookCache).values(chunk).onConflictDoUpdate({
+            target: bookCache.id,
+            set: {
+              title: sql`excluded.title`,
+              author: sql`COALESCE(excluded.author, ${bookCache.author})`,
+              coverImage: sql`CASE WHEN excluded.cover_image LIKE 'http%' THEN excluded.cover_image ELSE COALESCE(${bookCache.coverImage}, excluded.cover_image) END`,
+              description: sql`COALESCE(excluded.description, ${bookCache.description})`,
+              publishedDate: sql`COALESCE(excluded.published_date, ${bookCache.publishedDate})`,
+              pageCount: sql`COALESCE(excluded.page_count, ${bookCache.pageCount})`,
+              genres: sql`COALESCE(excluded.genres, ${bookCache.genres})`,
+              rating: sql`COALESCE(excluded.rating, ${bookCache.rating})`,
+              cachedAt: new Date(),
+            },
+          })
+        }
+        logger.info(`Cached ${catalogBooksToUpsert.length} catalog books`, { instance })
+      } catch (e) {
+        logger.error('Failed to cache unmonitored catalog books during Baseline Sync', { instance, error: e })
+      }
+
       // 4. Diff: Ghost Import & Deep-Sync
       const ghostsToImport = []
       const fallbackQualityProfileId = await this.getFallbackQualityProfileId(instance)
@@ -709,25 +813,10 @@ export class SyncService {
       for (const book of readarrLibrary) {
         const foreignId = String(book.foreignBookId || book.id)
 
-        // Determine status
-        const hasFiles = book.statistics?.bookFileCount > 0 || book.hasFile === true
-
-        // "Relevant Only" Filter
-        if (!hasFiles && book.monitored !== true) {
+        // "Relevant Only" Filter: skip unmonitored books without files
+        const ghostStatus = resolveBookshelfStatus(book)
+        if (!ghostStatus) {
           continue;
-        }
-
-        let ghostStatus: Request['status'] = 'processing';
-        if (hasFiles) {
-          ghostStatus = 'available';
-        } else if (book.monitored) {
-          const releaseDate = book.releaseDate ? new Date(book.releaseDate) : null;
-          const now = new Date();
-          if (releaseDate && releaseDate > now) {
-            ghostStatus = 'unreleased';
-          } else {
-            ghostStatus = 'processing';
-          }
         }
 
         const titleStr = book.title;
@@ -932,20 +1021,35 @@ export class SyncService {
          }
       }
 
-      // Hybrid Fallback: Trigger BookLore scan if any books transitioned to 'available'
+      // Hybrid Fallback: Trigger BookLore or Audiobookshelf scan if any books transitioned to 'available'
       if (shouldTriggerBookLore) {
-        import('@/lib/services/booklore.service').then(({ BookLoreService }) => {
-          BookLoreService.getConfig().then(bookLoreConfig => {
-            if (bookLoreConfig) {
-              logger.info('Triggering automated BookLore scan from background sync (hybrid fallback)');
-              BookLoreService.refreshLibrary(bookLoreConfig).catch(err => {
-                logger.error('Automated BookLore scan failed during background sync', { error: err });
-              });
-            }
-          }).catch(err => {
-            logger.error('Failed to retrieve BookLore config for automated scan during background sync', { error: err });
+        if (instance === 'ebook') {
+          import('@/lib/services/booklore.service').then(({ BookLoreService }) => {
+            BookLoreService.getConfig().then(bookLoreConfig => {
+              if (bookLoreConfig) {
+                logger.info('Triggering automated BookLore scan from background sync (hybrid fallback)');
+                BookLoreService.refreshLibrary(bookLoreConfig).catch(err => {
+                  logger.error('Automated BookLore scan failed during background sync', { error: err });
+                });
+              }
+            }).catch(err => {
+              logger.error('Failed to retrieve BookLore config for automated scan during background sync', { error: err });
+            });
           });
-        });
+        } else {
+          import('@/lib/services/audiobookshelf.service').then(({ AudiobookshelfService }) => {
+            AudiobookshelfService.getConfig().then(absConfig => {
+              if (absConfig.configured) {
+                logger.info('Triggering automated Audiobookshelf scan from background sync (hybrid fallback)');
+                AudiobookshelfService.triggerScan(absConfig).catch(err => {
+                  logger.error('Automated Audiobookshelf scan failed during background sync', { error: err });
+                });
+              }
+            }).catch(err => {
+              logger.error('Failed to retrieve Audiobookshelf config for automated scan during background sync', { error: err });
+            });
+          });
+        }
       }
 
       if (instance === 'ebook') {

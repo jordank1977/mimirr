@@ -6,7 +6,6 @@ import { AlertCircle, ArrowLeft, CheckCircle2, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { BookDetails } from '@/components/book/book-details'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { PushOptInPrompt } from '@/components/notifications/push-opt-in-prompt'
 import type { Book, BookInstanceState, BookshelfInstance } from '@/types/bookinfo'
 
 interface QualityProfile {
@@ -766,8 +765,6 @@ export default function BookPage({
           </div>
         </div>
       )}
-
-      {requestFeedback && requestFeedback.type !== 'error' && <PushOptInPrompt />}
 
       {qualityProfiles.length > 0 && (
         <Card>

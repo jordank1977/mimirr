@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { BookOpen } from 'lucide-react'
@@ -12,7 +12,6 @@ import {
   CardDescription,
   CardFooter,
   CardHeader,
-  CardTitle,
 } from '@/components/ui/card'
 
 export default function LoginPage() {
@@ -23,10 +22,19 @@ export default function LoginPage() {
   })
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [setupComplete, setSetupComplete] = useState(false)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('setup') === 'complete') {
+      setSetupComplete(true)
+    }
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
+    setSetupComplete(false)
     setLoading(true)
 
     try {
@@ -39,77 +47,105 @@ export default function LoginPage() {
       const data = await response.json()
 
       if (!response.ok) {
-        setError(data.error || 'Login failed')
+        setError(data.error || 'Sign-in failed. Check your username and password.')
         setLoading(false)
         return
       }
 
-      // Redirect to discover
       router.push('/discover')
-    } catch (err) {
-      setError('An error occurred. Please try again.')
+    } catch {
+      setError('Could not reach Mimirr. Check your connection and try again.')
       setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-md">
-        <CardHeader className="space-y-1 px-6 sm:px-8">
-          <div className="flex items-center justify-center gap-2.5">
-            <BookOpen size={24} strokeWidth={1.5} className="text-primary shrink-0" />
-            <CardTitle className="font-serif text-2xl sm:text-3xl font-medium tracking-[-0.01em] text-foreground">
-              Mimirr
-            </CardTitle>
+    <main className="min-h-screen flex flex-col items-center justify-center bg-background px-4 py-12">
+      <Card className="w-full max-w-md shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+        <CardHeader className="space-y-3 p-6 sm:p-8 pb-6">
+          <div className="flex items-center justify-between gap-4">
+            <div className="inline-flex items-center gap-2 text-foreground">
+              <BookOpen size={18} strokeWidth={1.5} className="text-primary shrink-0" />
+              <span className="font-serif text-lg font-medium tracking-[-0.01em] text-foreground">
+                Mimirr
+              </span>
+            </div>
+            <span className="font-mono text-xs text-foreground-muted">
+              Reader sign-in
+            </span>
           </div>
-          <CardDescription className="text-center">
-            Sign in to your account
-          </CardDescription>
+          <div className="space-y-1">
+            <h1 className="font-serif text-2xl sm:text-[28px] font-normal leading-tight tracking-[-0.01em] text-foreground">
+              Sign in to the catalog
+            </h1>
+            <CardDescription>
+              Browse shelves, request eBooks and audiobooks, and send titles to Kindle
+            </CardDescription>
+          </div>
         </CardHeader>
+
         <form onSubmit={handleSubmit}>
-          <CardContent className="space-y-4 px-6 sm:px-8">
+          <CardContent className="space-y-4 px-6 sm:px-8 pb-6">
+            {setupComplete && !error && (
+              <div
+                role="status"
+                className="rounded-lg border border-accent-green/30 bg-accent-green/10 px-4 py-3 text-sm text-accent-green"
+              >
+                Administrator account created. Sign in to configure your library.
+              </div>
+            )}
             {error && (
-              <div className="bg-accent-red/10 border border-accent-red text-accent-red px-4 py-3 rounded-lg text-sm">
+              <div
+                role="alert"
+                className="rounded-lg border border-accent-red/30 bg-accent-red/10 px-4 py-3 text-sm text-accent-red"
+              >
                 {error}
               </div>
             )}
             <Input
+              id="login-username"
               label="Username"
               type="text"
-              placeholder="Enter your username"
+              autoComplete="username"
+              placeholder="Username"
               value={formData.username}
               onChange={(e) =>
                 setFormData({ ...formData, username: e.target.value })
               }
+              disabled={loading}
               required
             />
             <Input
+              id="login-password"
               label="Password"
               type="password"
-              placeholder="Enter your password"
+              autoComplete="current-password"
+              placeholder="Password"
               value={formData.password}
               onChange={(e) =>
                 setFormData({ ...formData, password: e.target.value })
               }
+              disabled={loading}
               required
             />
           </CardContent>
-          <CardFooter className="flex flex-col space-y-4 px-6 sm:px-8">
+
+          <CardFooter className="flex flex-col items-stretch gap-4 px-6 sm:px-8 pb-6 sm:pb-8 pt-0">
             <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? 'Signing in...' : 'Sign in'}
+              {loading ? 'Signing in' : 'Sign in'}
             </Button>
             <p className="text-sm text-center text-foreground-muted">
-              Don't have an account?{' '}
+              Need a reader account?{' '}
               <Link
                 href="/register"
-                className="text-primary hover:underline font-medium"
+                className="text-primary hover:text-primary-hover font-medium transition-colors duration-150 ease-unslop"
               >
-                Register
+                Create account
               </Link>
             </p>
           </CardFooter>
         </form>
       </Card>
-    </div>
+    </main>
   )
 }

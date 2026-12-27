@@ -103,19 +103,36 @@ export const bookloreSettingsSchema = z.object({
   libraryId: z.string().min(1, 'Library ID is required'),
 })
 
-export const kindleSettingsSchema = z.object({
-  enabled: z.boolean(),
-  smtpHost: z.string().trim().min(1, 'SMTP host is required').max(255),
-  smtpPort: z.number().int().min(1).max(65535).default(587),
-  smtpSecure: z.boolean().default(false), // true for 465 implicit TLS, false for 587 STARTTLS
-  smtpUsername: z.string().trim().max(255).default(''),
-  smtpPassword: z.string().max(500).optional(), // blank preserves stored encrypted secret
-  fromEmail: z.string().trim().email('Valid From email is required'),
-  fromName: z.string().trim().max(100).default('Mimirr Library'),
-  bookshelfRemotePathPrefix: z.string().trim().min(1, 'Bookshelf path prefix is required'),
-  mimirrLocalPathPrefix: z.string().trim().min(1, 'Local mount path prefix is required'),
-  maxAttachmentSizeMiB: z.number().min(1).max(35).default(17), // 17.0 MiB safe default for Gmail 25 MB MIME limit
-})
+// Required fields apply only when Kindle delivery is enabled, so admins can save with it off.
+export const kindleSettingsSchema = z
+  .object({
+    enabled: z.boolean(),
+    smtpHost: z.string().trim().max(255).default(''),
+    smtpPort: z.number().int().min(1).max(65535).default(587),
+    smtpSecure: z.boolean().default(false), // true for 465 implicit TLS, false for 587 STARTTLS
+    smtpUsername: z.string().trim().max(255).default(''),
+    smtpPassword: z.string().max(500).optional(), // blank preserves stored encrypted secret
+    clearSmtpPassword: z.boolean().optional(), // true removes the stored secret (ignored when a new password is given)
+    fromEmail: z.string().trim().max(255).default(''),
+    fromName: z.string().trim().max(100).default('Mimirr Library'),
+    bookshelfRemotePathPrefix: z.string().trim().default(''),
+    mimirrLocalPathPrefix: z.string().trim().default(''),
+    maxAttachmentSizeMiB: z.number().min(1).max(35).default(17), // 17.0 MiB safe default for Gmail 25 MB MIME limit
+  })
+  .superRefine((v, ctx) => {
+    const require = (ok: unknown, path: string, message: string) => {
+      if (!ok) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message })
+    }
+    if (v.fromEmail && !z.string().email().safeParse(v.fromEmail).success) {
+      require(false, 'fromEmail', 'Valid From email is required')
+      return
+    }
+    if (!v.enabled) return
+    require(v.smtpHost, 'smtpHost', 'SMTP host is required')
+    require(v.fromEmail, 'fromEmail', 'Valid From email is required')
+    require(v.bookshelfRemotePathPrefix, 'bookshelfRemotePathPrefix', 'Bookshelf path prefix is required')
+    require(v.mimirrLocalPathPrefix, 'mimirrLocalPathPrefix', 'Local mount path prefix is required')
+  })
 
 // User schemas
 export const createUserSchema = z.object({
@@ -167,9 +184,18 @@ export const userNotificationRulesSchema = z
     inAppEnabled: z.boolean().optional(),
     pushEnabled: z.boolean().optional(),
     emailEnabled: z.boolean().optional(),
-    notifyReady: z.boolean().optional(),
-    notifyAdminRequests: z.boolean().optional(),
-    notifyAdminErrors: z.boolean().optional(),
+    notifyKindleReady: z.boolean().optional(),
+    notifyBookloreReady: z.boolean().optional(),
+    notifyAudiobookReady: z.boolean().optional(),
+    confirmAudiobookshelf: z.boolean().optional(),
+    notifyRequestApproved: z.boolean().optional(),
+    notifyRequestDeclined: z.boolean().optional(),
+    notifyKindleFailure: z.boolean().optional(),
+    notifyAdminNewRequests: z.boolean().optional(),
+    notifyAdminCancelledRequests: z.boolean().optional(),
+    notifyAdminBookshelfErrors: z.boolean().optional(),
+    notifyAdminKindleErrors: z.boolean().optional(),
+    notifyAdminUnverified: z.boolean().optional(),
   })
   .strict()
 

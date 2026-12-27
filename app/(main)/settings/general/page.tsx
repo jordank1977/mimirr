@@ -17,7 +17,10 @@ interface KindleSystemInfo {
 export default function GeneralSettingsPage() {
   const [loading, setLoading] = useState(true)
   const [savingProfile, setSavingProfile] = useState(false)
-  const [profileMessage, setProfileMessage] = useState('')
+  const [profileMessage, setProfileMessage] = useState<{
+    type: 'success' | 'error'
+    text: string
+  } | null>(null)
 
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
@@ -67,11 +70,11 @@ export default function GeneralSettingsPage() {
   async function handleUpdateProfile(e: React.FormEvent) {
     e.preventDefault()
     setSavingProfile(true)
-    setProfileMessage('')
+    setProfileMessage(null)
 
     // Validate password confirmation if changing password
     if (newPassword && newPassword !== confirmPassword) {
-      setProfileMessage('New passwords do not match')
+      setProfileMessage({ type: 'error', text: 'New passwords do not match.' })
       setSavingProfile(false)
       return
     }
@@ -90,7 +93,10 @@ export default function GeneralSettingsPage() {
       // Only include password fields if changing password
       if (newPassword) {
         if (!currentPassword) {
-          setProfileMessage('Current password is required to set a new password')
+          setProfileMessage({
+            type: 'error',
+            text: 'Current password is required to set a new password.',
+          })
           setSavingProfile(false)
           return
         }
@@ -109,12 +115,15 @@ export default function GeneralSettingsPage() {
         throw new Error(data.error || 'Failed to update profile')
       }
 
-      setProfileMessage('Profile updated successfully')
+      setProfileMessage({ type: 'success', text: 'Profile saved.' })
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
     } catch (error) {
-      setProfileMessage(error instanceof Error ? error.message : 'Failed to update profile')
+      setProfileMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Failed to update profile',
+      })
     } finally {
       setSavingProfile(false)
     }
@@ -156,7 +165,7 @@ export default function GeneralSettingsPage() {
       setKindleMessage({
         type: 'success',
         text: nextSavedEmail
-          ? 'Kindle delivery settings saved!'
+          ? 'Kindle settings saved.'
           : 'Kindle email cleared and auto-send disabled.',
       })
     } catch (error) {
@@ -189,7 +198,7 @@ export default function GeneralSettingsPage() {
         type: 'success',
         text:
           data.message ||
-          'Verification page sent! Check your Kindle device shortly.',
+          'Test page sent. Check your Kindle in a few minutes.',
       })
     } catch (error) {
       setKindleTestMessage({
@@ -220,7 +229,7 @@ export default function GeneralSettingsPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
-        <p className="text-foreground-muted">Loading...</p>
+        <p className="text-sm text-foreground-muted">Loading account settings</p>
       </div>
     )
   }
@@ -229,33 +238,26 @@ export default function GeneralSettingsPage() {
     <div className="space-y-8">
       <Card>
         <CardHeader>
-          <CardTitle>Profile Settings</CardTitle>
+          <CardTitle>Profile</CardTitle>
           <CardDescription>
-            Update your account information
+            Update your username, email address, and password
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleUpdateProfile} className="space-y-4">
-            <div className="space-y-2">
-              <label htmlFor="username" className="text-sm font-medium">
-                Username
-              </label>
+          <form onSubmit={handleUpdateProfile} className="space-y-6">
+            <div className="grid gap-4 md:grid-cols-2">
               <Input
                 id="username"
+                label="Username"
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
                 minLength={3}
               />
-            </div>
-
-            <div className="space-y-2">
-              <label htmlFor="email" className="text-sm font-medium">
-                Email
-              </label>
               <Input
                 id="email"
+                label="Email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -263,61 +265,61 @@ export default function GeneralSettingsPage() {
               />
             </div>
 
-            <div className="border-t border-border pt-4 mt-6">
-              <p className="text-sm font-medium mb-4">Change Password (Optional)</p>
+            <div className="border-t border-border pt-6 space-y-4">
+              <div>
+                <h4 className="text-sm font-medium text-foreground">Change password</h4>
+                <p className="text-xs text-foreground-muted mt-0.5">
+                  Leave blank to keep your current password
+                </p>
+              </div>
 
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <label htmlFor="currentPassword" className="text-sm font-medium">
-                    Current Password
-                  </label>
-                  <Input
-                    id="currentPassword"
-                    type="password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Leave blank to keep current password"
-                  />
-                </div>
+              <Input
+                id="currentPassword"
+                label="Current password"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Current password"
+              />
 
-                <div className="space-y-2">
-                  <label htmlFor="newPassword" className="text-sm font-medium">
-                    New Password
-                  </label>
-                  <Input
-                    id="newPassword"
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    minLength={6}
-                    placeholder="Leave blank to keep current password"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label htmlFor="confirmPassword" className="text-sm font-medium">
-                    Confirm New Password
-                  </label>
-                  <Input
-                    id="confirmPassword"
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    minLength={6}
-                    placeholder="Confirm your new password"
-                  />
-                </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <Input
+                  id="newPassword"
+                  label="New password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  minLength={6}
+                  placeholder="At least 6 characters"
+                />
+                <Input
+                  id="confirmPassword"
+                  label="Confirm new password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  minLength={6}
+                  placeholder="Repeat new password"
+                />
               </div>
             </div>
 
             {profileMessage && (
-              <p className={`text-sm ${profileMessage.includes('success') ? 'text-green-600' : 'text-red-600'}`}>
-                {profileMessage}
+              <p
+                role="status"
+                className={`text-sm ${
+                  profileMessage.type === 'success' ? 'text-accent-green' : 'text-accent-red'
+                }`}
+              >
+                {profileMessage.text}
               </p>
             )}
 
             <Button type="submit" disabled={savingProfile}>
-              {savingProfile ? 'Saving...' : 'Save Changes'}
+              {savingProfile ? 'Saving' : 'Save profile'}
             </Button>
           </form>
         </CardContent>
@@ -326,23 +328,22 @@ export default function GeneralSettingsPage() {
       {Boolean(kindleSystem?.enabled && kindleSystem?.configured) && (
         <Card>
           <CardHeader>
-            <CardTitle>Kindle Delivery</CardTitle>
+            <CardTitle>Kindle delivery</CardTitle>
             <CardDescription>
-              Receive requested or available eBooks directly on your Kindle
-              device.
+              Send requested or available eBooks straight to your Kindle
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             {kindleSystem?.fromEmail && (
-              <div className="rounded-lg border border-primary/30 bg-primary/10 p-4 space-y-3 text-sm">
-                <p className="font-medium text-foreground">
-                  How to Set Up Send to Kindle
+              <div className="rounded-lg border border-border bg-background-deep p-4 space-y-3">
+                <p className="text-sm font-medium text-foreground">
+                  How to set up Send to Kindle
                 </p>
-                <ol className="list-decimal list-inside space-y-2 text-xs text-foreground-muted">
+                <ol className="list-decimal list-inside space-y-2 text-xs text-foreground-secondary leading-relaxed">
                   <li>
                     Copy Mimirr&apos;s sender address:
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                      <code className="px-2 py-1 rounded bg-background border border-border text-xs text-foreground">
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <code className="rounded border border-border bg-background-card px-2 py-1 font-mono text-xs text-foreground">
                         {kindleSystem.fromEmail}
                       </code>
                       <Button
@@ -351,7 +352,7 @@ export default function GeneralSettingsPage() {
                         size="sm"
                         onClick={handleCopyFromEmail}
                       >
-                        {copiedFromEmail ? 'Copied!' : 'Copy'}
+                        {copiedFromEmail ? 'Copied' : 'Copy'}
                       </Button>
                     </div>
                   </li>
@@ -361,15 +362,15 @@ export default function GeneralSettingsPage() {
                       href="https://www.amazon.com/hz/mycd/preferences/myx#/home/settings/payment"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-primary underline hover:opacity-80"
+                      className="text-primary hover:text-primary-hover underline"
                     >
-                      Amazon Content &amp; Devices Preferences
+                      Amazon Content and Devices Preferences
                     </a>{' '}
-                    and scroll all the way to the bottom of the page.
+                    and scroll to the bottom of the page.
                   </li>
                   <li>
-                    Under <strong className="text-foreground">Approved Personal Document E-Mail List</strong> click the{' '}
-                    <strong className="text-foreground">Add a new e-mail address</strong> and paste in the Mimirr sender address from above.
+                    Under <strong className="font-medium text-foreground">Approved Personal Document E-Mail List</strong>, select{' '}
+                    <strong className="font-medium text-foreground">Add a new e-mail address</strong> and paste Mimirr&apos;s sender address.
                   </li>
                   <li>
                     Open{' '}
@@ -377,18 +378,18 @@ export default function GeneralSettingsPage() {
                       href="https://www.amazon.com/hz/mycd/digital-console/alldevices"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-primary underline hover:opacity-80"
+                      className="text-primary hover:text-primary-hover underline"
                     >
                       Amazon Devices
                     </a>
-                    , click on your <strong className="text-foreground">Kindle</strong>, click the blue link that appears under it, and copy the{' '}
-                    <strong className="text-foreground">Email</strong> listed on that page (should end in{' '}
-                    <code className="px-1 py-0.5 rounded bg-background border border-border text-foreground">@kindle.com</code>).
+                    , select your <strong className="font-medium text-foreground">Kindle</strong>, follow the link under it, and copy the{' '}
+                    <strong className="font-medium text-foreground">Email</strong> ending in{' '}
+                    <code className="rounded border border-border bg-background-card px-1.5 py-0.5 font-mono text-xs text-foreground">@kindle.com</code>.
                   </li>
                   <li>
-                    Paste that <code className="px-1 py-0.5 rounded bg-background border border-border text-foreground">@kindle.com</code> email below, click{' '}
-                    <strong className="text-foreground">Save Kindle Settings</strong>, and click{' '}
-                    <strong className="text-foreground">Send Test Page to Kindle</strong> to verify delivery.
+                    Paste that <code className="rounded border border-border bg-background-card px-1.5 py-0.5 font-mono text-xs text-foreground">@kindle.com</code> address below, select{' '}
+                    <strong className="font-medium text-foreground">Save Kindle settings</strong>, and select{' '}
+                    <strong className="font-medium text-foreground">Send test page</strong> to verify delivery.
                   </li>
                 </ol>
               </div>
@@ -396,14 +397,9 @@ export default function GeneralSettingsPage() {
 
             <form onSubmit={handleSaveKindle} className="space-y-4">
               <div className="space-y-1.5">
-                <label
-                  htmlFor="kindleEmail"
-                  className="text-sm font-medium text-foreground"
-                >
-                  Kindle Email Address
-                </label>
                 <Input
                   id="kindleEmail"
+                  label="Kindle email"
                   type="email"
                   placeholder="name@kindle.com or name@free.kindle.com"
                   value={kindleEmail}
@@ -419,8 +415,7 @@ export default function GeneralSettingsPage() {
                   error={kindleEmailError || undefined}
                 />
                 <p className="text-xs text-foreground-muted">
-                  Leave blank and save to disable Kindle delivery on your
-                  account.
+                  Leave blank and save to turn off Kindle delivery on your account
                 </p>
               </div>
 
@@ -431,7 +426,7 @@ export default function GeneralSettingsPage() {
                   checked={Boolean(kindleEmail.trim()) && autoSendToKindle}
                   disabled={!kindleEmail.trim()}
                   onChange={(e) => setAutoSendToKindle(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 accent-primary cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-primary cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                 />
                 <label
                   htmlFor="autoSendToKindle"
@@ -441,17 +436,15 @@ export default function GeneralSettingsPage() {
                       : 'text-foreground-muted cursor-not-allowed'
                   }`}
                 >
-                  Automatically email requested eBooks to my Kindle when
-                  available
+                  Automatically email requested eBooks to my Kindle when available
                 </label>
               </div>
 
               {kindleMessage && (
                 <p
+                  role="status"
                   className={`text-sm ${
-                    kindleMessage.type === 'success'
-                      ? 'text-green-600 dark:text-green-400'
-                      : 'text-red-600 dark:text-red-400'
+                    kindleMessage.type === 'success' ? 'text-accent-green' : 'text-accent-red'
                   }`}
                 >
                   {kindleMessage.text}
@@ -459,20 +452,19 @@ export default function GeneralSettingsPage() {
               )}
 
               {kindleTestMessage && (
-                <div
-                  className={`px-4 py-3 rounded-md text-sm ${
-                    kindleTestMessage.type === 'success'
-                      ? 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-600 dark:text-green-400'
-                      : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400'
+                <p
+                  role="status"
+                  className={`text-sm ${
+                    kindleTestMessage.type === 'success' ? 'text-accent-green' : 'text-accent-red'
                   }`}
                 >
                   {kindleTestMessage.text}
-                </div>
+                </p>
               )}
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Button type="submit" disabled={savingKindle}>
-                  {savingKindle ? 'Saving...' : 'Save Kindle Settings'}
+                  {savingKindle ? 'Saving' : 'Save Kindle settings'}
                 </Button>
                 <Button
                   type="button"
@@ -486,9 +478,7 @@ export default function GeneralSettingsPage() {
                       savedKindleEmail.toLowerCase()
                   }
                 >
-                  {testingKindle
-                    ? 'Sending Test Page...'
-                    : 'Send Test Page to Kindle'}
+                  {testingKindle ? 'Sending test page' : 'Send test page'}
                 </Button>
               </div>
 
@@ -496,7 +486,7 @@ export default function GeneralSettingsPage() {
                 kindleEmail.trim().toLowerCase() !==
                   savedKindleEmail.toLowerCase() && (
                   <p className="text-xs text-foreground-muted">
-                    Save your Kindle email first to send a test page.
+                    Save your Kindle email first to send a test page
                   </p>
                 )}
             </form>

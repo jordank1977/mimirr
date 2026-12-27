@@ -1,6 +1,8 @@
 import { db, settings, syncJobs, type BookshelfInstance } from '@/lib/db'
 import { and, eq, inArray } from 'drizzle-orm'
 import { ensureDualInstanceSchema } from '@/lib/db/ensure-dual-instance-schema'
+import { decrypt, encrypt, isEncryptedSecret } from '@/lib/crypto'
+import { logger } from '@/lib/utils/logger'
 
 export const BOOKSHELF_INSTANCES: BookshelfInstance[] = ['ebook', 'audiobook']
 
@@ -49,7 +51,14 @@ export async function getInstanceConfig(instance: BookshelfInstance): Promise<{
     .where(inArray(settings.key, [meta.urlKey, meta.apiKeyKey]))
 
   const rawUrl = rows.find((r) => r.key === meta.urlKey)?.value?.trim() || ''
-  const apiKey = rows.find((r) => r.key === meta.apiKeyKey)?.value?.trim() || ''
+  const storedKey = rows.find((r) => r.key === meta.apiKeyKey)?.value?.trim() || ''
+  let apiKey = storedKey
+  if (storedKey && isEncryptedSecret(storedKey)) {
+    apiKey = decrypt(storedKey)
+    if (!apiKey) {
+      logger.warn('Stored Bookshelf API key cannot be decrypted; re-enter it under Settings', { instance })
+    }
+  }
   const url = rawUrl.replace(/\/$/, '')
   const hasApiKey = Boolean(apiKey)
 
@@ -60,6 +69,24 @@ export async function getInstanceConfig(instance: BookshelfInstance): Promise<{
     hasApiKey,
     configured: Boolean(url && hasApiKey),
   }
+}
+
+/** One-time upgrade: encrypt plain Bookshelf API keys left by older builds. Safe to run on every start. */
+export async function encryptLegacyBookshelfApiKeys(): Promise<number> {
+  await ensureDualInstanceSchema()
+  let upgraded = 0
+  for (const instance of BOOKSHELF_INSTANCES) {
+    const keyName = INSTANCE_SETTINGS_MAP[instance].apiKeyKey
+    const [row] = await db.select().from(settings).where(eq(settings.key, keyName)).limit(1)
+    const value = row?.value?.trim() || ''
+    if (!value || isEncryptedSecret(value)) continue
+    await db
+      .update(settings)
+      .set({ value: encrypt(value), updatedAt: new Date() })
+      .where(eq(settings.key, keyName))
+    upgraded++
+  }
+  return upgraded
 }
 
 export async function getConfiguredInstances(): Promise<

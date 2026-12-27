@@ -12,6 +12,14 @@ Inside the agent terminal sandbox, `next build` / `next lint` fail to detect the
 
 `npx tsc --noEmit` and `npx tsx <file>` work normally in the sandbox.
 
+**Plan cards from other conversations (2026-12-26):** Listing `~/.gemini/antigravity/brain/` is blocked, and short IDs like `2692608d` do not resolve. Grep `.agents-dev/` for the full conversation ID, then `read_file` the card by its full path.
+
+**Browser QA (2026-12-26):** The Playwright MCP browser (`chrome-for-testing`) is not installed, and installing it needs approval. Use the `browser` subagent instead. Start the dev server with `BypassSandbox: true` and `DATABASE_URL=file:<scratch>/qa.sqlite` so the subagent can reach it. Stop it before `npm run build`, since both use `.next/`.
+
+**Self-tests that call `encrypt()`:** `lib/crypto.ts` creates `config/encryption.key` relative to `process.cwd()` at import time. Run `process.chdir(<temp dir>)` before importing app modules, as `.agents-dev/scripts/bookshelf-key-encryption-selftest.ts` does.
+
+**ESLint is not configured (verified 2026-12-26):** The repo has no ESLint config file. Even outside the sandbox, `npm run lint` (`next lint`) stops at an interactive "How would you like to configure ESLint?" prompt and exits `1`. It creates no files. This is not a code failure. Use `npx tsc --noEmit` + `npm run build` (bypass) as the gate until the user approves adding an ESLint config.
+
 **Why:**
 Without this, an agent may misdiagnose a sandbox artifact as a code regression and "fix" working imports, or leave a lint process attempting package installs.
 

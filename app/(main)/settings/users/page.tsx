@@ -1,12 +1,12 @@
 'use client'
-import { logToClient } from "@/lib/utils/client-logger"
 
 import { useEffect, useState } from 'react'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { AdminUserNotificationsPanel } from '@/components/settings/admin-user-notifications-panel'
+import { logToClient } from '@/lib/utils/client-logger'
 import { KINDLE_EMAIL_REGEX } from '@/lib/utils/validation'
 
 interface User {
@@ -27,6 +27,7 @@ interface KindleEditorState {
   kindleEmail: string
   autoSendToKindle: boolean
   error: string | null
+  feedback: string | null
 }
 
 const KINDLE_EMAIL_ERROR = 'Must be a valid @kindle.com or @free.kindle.com address'
@@ -37,19 +38,18 @@ interface UserStats {
   regularUsers: number
 }
 
+type DrawerTab = 'access' | 'alerts'
+
 export default function UsersManagementPage() {
   const [users, setUsers] = useState<User[]>([])
-  const [stats, setStats] = useState<UserStats>({
-    total: 0,
-    admins: 0,
-    regularUsers: 0,
-  })
+  const [stats, setStats] = useState<UserStats>({ total: 0, admins: 0, regularUsers: 0 })
+  const [currentAdminId, setCurrentAdminId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [updatingUserId, setUpdatingUserId] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [showCreateForm, setShowCreateForm] = useState(false)
-  const [editingUser, setEditingUser] = useState<User | null>(null)
-  const [alertsUserId, setAlertsUserId] = useState<number | null>(null)
+  const [expandedUserId, setExpandedUserId] = useState<number | null>(null)
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('access')
   const [kindleEditor, setKindleEditor] = useState<KindleEditorState | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<{
     show: boolean
@@ -61,7 +61,6 @@ export default function UsersManagementPage() {
     username: '',
   })
 
-  // Form state
   const [formData, setFormData] = useState({
     username: '',
     email: '',
@@ -75,8 +74,19 @@ export default function UsersManagementPage() {
   })
 
   useEffect(() => {
-    fetchUsers()
+    void Promise.all([fetchUsers(), fetchSession()])
   }, [])
+
+  async function fetchSession() {
+    try {
+      const response = await fetch('/api/auth/session')
+      if (!response.ok) return
+      const data = await response.json()
+      setCurrentAdminId(typeof data.user?.id === 'number' ? data.user.id : null)
+    } catch {
+      // Non-fatal: server-side checks still protect self-demotion and self-deletion
+    }
+  }
 
   async function fetchUsers() {
     try {
@@ -116,7 +126,9 @@ export default function UsersManagementPage() {
       if (!response.ok) {
         const error = await response.json()
         setActionError(error.error || 'Failed to create user')
-        logToClient('error', 'Failed to create user:', { error: error.error instanceof Error ? error.error.message : error.error })
+        logToClient('error', 'Failed to create user:', {
+          error: error.error instanceof Error ? error.error.message : error.error,
+        })
         return
       }
 
@@ -167,11 +179,12 @@ export default function UsersManagementPage() {
       if (!response.ok) {
         const error = await response.json()
         setActionError(error.error || 'Failed to update user')
-        logToClient('error', 'Failed to update user:', { error: error.error instanceof Error ? error.error.message : error.error })
+        logToClient('error', 'Failed to update user:', {
+          error: error.error instanceof Error ? error.error.message : error.error,
+        })
         return false
       }
 
-      setEditingUser(null)
       await fetchUsers()
       return true
     } catch (error) {
@@ -199,10 +212,16 @@ export default function UsersManagementPage() {
       if (!response.ok) {
         const error = await response.json()
         setActionError(error.error || 'Failed to delete user')
-        logToClient('error', 'Failed to delete user:', { error: error.error instanceof Error ? error.error.message : error.error })
+        logToClient('error', 'Failed to delete user:', {
+          error: error.error instanceof Error ? error.error.message : error.error,
+        })
         return
       }
 
+      if (expandedUserId === deleteConfirm.id) {
+        setExpandedUserId(null)
+        setKindleEditor(null)
+      }
       await fetchUsers()
     } catch (error) {
       setActionError('Failed to delete user')
@@ -210,21 +229,20 @@ export default function UsersManagementPage() {
     }
   }
 
-  async function handleToggleRole(userId: number, currentRole: string) {
-    const newRole = currentRole === 'admin' ? 'user' : 'admin'
-    await handleUpdateUser(userId, { role: newRole as 'admin' | 'user' })
-  }
-
-  async function handleToggleAutoApprove(userId: number, currentAutoApprove: boolean) {
-    await handleUpdateUser(userId, { autoApprove: !currentAutoApprove })
-  }
-
-  function openKindleEditor(user: User) {
+  function toggleManageUser(user: User) {
+    if (expandedUserId === user.id) {
+      setExpandedUserId(null)
+      setKindleEditor(null)
+      return
+    }
+    setExpandedUserId(user.id)
+    setDrawerTab('access')
     setKindleEditor({
       userId: user.id,
       kindleEmail: user.kindleEmail ?? '',
       autoSendToKindle: Boolean(user.kindleEmail) && user.autoSendToKindle,
       error: null,
+      feedback: null,
     })
   }
 
@@ -234,211 +252,213 @@ export default function UsersManagementPage() {
 
     const kindleEmail = kindleEditor.kindleEmail.trim()
     if (kindleEmail !== '' && !KINDLE_EMAIL_REGEX.test(kindleEmail)) {
-      setKindleEditor({ ...kindleEditor, error: KINDLE_EMAIL_ERROR })
+      setKindleEditor({ ...kindleEditor, error: KINDLE_EMAIL_ERROR, feedback: null })
       return
     }
 
+    const nextAutoSend = kindleEmail !== '' && kindleEditor.autoSendToKindle
     const saved = await handleUpdateUser(kindleEditor.userId, {
       kindleEmail,
-      autoSendToKindle: kindleEmail !== '' && kindleEditor.autoSendToKindle,
+      autoSendToKindle: nextAutoSend,
     })
     if (saved) {
-      setKindleEditor(null)
+      setKindleEditor({
+        ...kindleEditor,
+        kindleEmail,
+        autoSendToKindle: nextAutoSend,
+        error: null,
+        feedback: 'Kindle settings saved.',
+      })
+    }
+  }
+
+  async function handleClearKindle(userId: number) {
+    const saved = await handleUpdateUser(userId, {
+      kindleEmail: '',
+      autoSendToKindle: false,
+    })
+    if (saved) {
+      setKindleEditor({
+        userId,
+        kindleEmail: '',
+        autoSendToKindle: false,
+        error: null,
+        feedback: 'Kindle address cleared.',
+      })
     }
   }
 
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
-        <p className="text-foreground-muted">Loading...</p>
+        <p className="text-sm text-foreground-muted">Loading users</p>
       </div>
     )
   }
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex justify-between items-center">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">User Management</h1>
-          <p className="text-foreground-muted mt-2">
-            Manage user accounts and permissions
+          <h2 className="font-serif text-xl font-normal text-foreground">Users</h2>
+          <p className="font-mono text-xs text-foreground-muted tabular-nums mt-1">
+            {stats.total} {stats.total === 1 ? 'account' : 'accounts'} · {stats.admins}{' '}
+            {stats.admins === 1 ? 'administrator' : 'administrators'} · {stats.regularUsers}{' '}
+            {stats.regularUsers === 1 ? 'reader' : 'readers'}
           </p>
         </div>
-        <Button onClick={() => setShowCreateForm(true)}>Create User</Button>
+        <Button
+          type="button"
+          variant={showCreateForm ? 'outline' : 'default'}
+          size="sm"
+          onClick={() => setShowCreateForm((prev) => !prev)}
+        >
+          {showCreateForm ? 'Close form' : 'Add user'}
+        </Button>
       </div>
 
-      {/* Statistics */}
       {actionError && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
+        <div
+          role="alert"
+          className="rounded-lg border border-accent-red/40 bg-accent-red/10 px-4 py-3 text-sm text-accent-red"
+        >
           {actionError}
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Total Users</p>
-          <p className="text-2xl font-bold">{stats.total}</p>
-        </div>
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Administrators</p>
-          <p className="text-2xl font-bold text-primary">{stats.admins}</p>
-        </div>
-        <div className="bg-background-card border border-border rounded-lg p-4">
-          <p className="text-sm text-foreground-muted">Regular Users</p>
-          <p className="text-2xl font-bold text-blue-600">{stats.regularUsers}</p>
-        </div>
-      </div>
-
-      {/* Create User Form */}
       {showCreateForm && (
         <Card>
-          <CardContent className="p-6">
-            <h2 className="text-xl font-semibold mb-4">Create New User</h2>
-            <form onSubmit={handleCreateUser} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Username *
-                </label>
+          <CardHeader>
+            <CardTitle>Add user</CardTitle>
+            <CardDescription>
+              Create a household account and set its initial permissions and Kindle address
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleCreateUser} className="space-y-5">
+              <div className="grid gap-4 md:grid-cols-2">
                 <Input
+                  id="create-username"
+                  label="Username"
                   type="text"
                   value={formData.username}
-                  onChange={(e) =>
-                    setFormData({ ...formData, username: e.target.value })
-                  }
+                  onChange={(e) => setFormData({ ...formData, username: e.target.value })}
                   required
                   placeholder="username"
                 />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Email *</label>
                 <Input
+                  id="create-email"
+                  label="Email"
                   type="email"
                   value={formData.email}
-                  onChange={(e) =>
-                    setFormData({ ...formData, email: e.target.value })
-                  }
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   required
                   placeholder="email@example.com"
                 />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Password *
-                </label>
                 <Input
+                  id="create-password"
+                  label="Password"
                   type="password"
+                  autoComplete="new-password"
                   value={formData.password}
-                  onChange={(e) =>
-                    setFormData({ ...formData, password: e.target.value })
-                  }
+                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   required
-                  placeholder="••••••••"
+                  placeholder="At least 6 characters"
                   minLength={6}
                 />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">
-                  Display Name
-                </label>
                 <Input
+                  id="create-display-name"
+                  label="Display name (optional)"
                   type="text"
                   value={formData.displayName}
-                  onChange={(e) =>
-                    setFormData({ ...formData, displayName: e.target.value })
-                  }
-                  placeholder="Optional display name"
+                  onChange={(e) => setFormData({ ...formData, displayName: e.target.value })}
+                  placeholder="Display name"
                 />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Role *</label>
-                <select
-                  value={formData.role}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      role: e.target.value as 'admin' | 'user',
-                    })
-                  }
-                  className="w-full px-3 py-2 border border-border rounded-md bg-background"
-                >
-                  <option value="user">User</option>
-                  <option value="admin">Administrator</option>
-                </select>
-              </div>
-              <div className="flex items-start gap-2.5 pt-1">
-                <input
-                  id="create-auto-approve"
-                  type="checkbox"
-                  checked={formData.autoApprove}
-                  onChange={(e) =>
-                    setFormData({ ...formData, autoApprove: e.target.checked })
-                  }
-                  className="mt-1 h-4 w-4 rounded border-border accent-primary"
-                />
-                <label htmlFor="create-auto-approve" className="text-sm">
-                  <span className="font-medium block">Auto-approve book requests</span>
-                  <span className="text-foreground-muted">
-                    Automatically approve and send this user&apos;s book requests to Bookshelf without manual admin review.
-                  </span>
-                </label>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <input
-                  id="create-email-alerts"
-                  type="checkbox"
-                  checked={formData.emailAlerts}
-                  onChange={(e) =>
-                    setFormData({ ...formData, emailAlerts: e.target.checked })
-                  }
-                  className="mt-1 h-4 w-4 rounded border-border accent-primary"
-                />
-                <label htmlFor="create-email-alerts" className="text-sm">
-                  <span className="font-medium block">Email alerts</span>
-                  <span className="text-foreground-muted">
-                    Email this user when a requested book is ready. Inbox alerts are always on by default.
-                  </span>
-                </label>
-              </div>
-              <div>
-                <label htmlFor="create-kindle-email" className="block text-sm font-medium mb-1">
-                  Kindle Email
-                </label>
+                <div>
+                  <label htmlFor="create-role" className="block text-sm font-medium text-foreground mb-2">
+                    Role
+                  </label>
+                  <select
+                    id="create-role"
+                    value={formData.role}
+                    onChange={(e) =>
+                      setFormData({ ...formData, role: e.target.value as 'admin' | 'user' })
+                    }
+                    className="flex h-10 w-full rounded-lg border border-border bg-background-deep px-3 text-sm text-foreground hover:border-border-light focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/60 transition-[border-color,box-shadow] duration-150 ease-unslop"
+                  >
+                    <option value="user">Reader</option>
+                    <option value="admin">Administrator</option>
+                  </select>
+                </div>
                 <Input
                   id="create-kindle-email"
+                  label="Kindle address (optional)"
                   type="email"
                   value={formData.kindleEmail}
-                  onChange={(e) =>
-                    setFormData({ ...formData, kindleEmail: e.target.value })
-                  }
-                  placeholder="name@kindle.com (optional)"
+                  onChange={(e) => setFormData({ ...formData, kindleEmail: e.target.value })}
+                  placeholder="name@kindle.com"
                 />
               </div>
-              <div className="flex items-start gap-2.5 pt-1">
-                <input
-                  id="create-auto-send-kindle"
-                  type="checkbox"
-                  checked={formData.kindleEmail.trim() !== '' && formData.autoSendToKindle}
-                  disabled={formData.kindleEmail.trim() === ''}
-                  onChange={(e) =>
-                    setFormData({ ...formData, autoSendToKindle: e.target.checked })
-                  }
-                  className="mt-1 h-4 w-4 rounded border-border accent-primary disabled:opacity-50"
-                />
-                <label htmlFor="create-auto-send-kindle" className="text-sm">
-                  <span className="font-medium block">Auto-send to Kindle</span>
-                  <span className="text-foreground-muted">
-                    Email each fulfilled eBook request to this Kindle address. Requires a Kindle email.
-                  </span>
-                </label>
+
+              <div className="space-y-3 border-t border-border pt-4">
+                <div className="flex items-start gap-3">
+                  <input
+                    id="create-auto-approve"
+                    type="checkbox"
+                    checked={formData.autoApprove}
+                    onChange={(e) => setFormData({ ...formData, autoApprove: e.target.checked })}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-primary cursor-pointer"
+                  />
+                  <label htmlFor="create-auto-approve" className="cursor-pointer">
+                    <span className="block text-sm font-medium text-foreground">Auto-approve requests</span>
+                    <span className="block text-xs text-foreground-muted mt-0.5">
+                      Send this account&apos;s book requests straight to Bookshelf without manual review
+                    </span>
+                  </label>
+                </div>
+
+                <div className="flex items-start gap-3">
+                  <input
+                    id="create-email-alerts"
+                    type="checkbox"
+                    checked={formData.emailAlerts}
+                    onChange={(e) => setFormData({ ...formData, emailAlerts: e.target.checked })}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-primary cursor-pointer"
+                  />
+                  <label htmlFor="create-email-alerts" className="cursor-pointer">
+                    <span className="block text-sm font-medium text-foreground">Email alerts</span>
+                    <span className="block text-xs text-foreground-muted mt-0.5">
+                      Email this user when a requested book is ready
+                    </span>
+                  </label>
+                </div>
+
+                <div className="flex items-start gap-3">
+                  <input
+                    id="create-auto-send-kindle"
+                    type="checkbox"
+                    checked={formData.kindleEmail.trim() !== '' && formData.autoSendToKindle}
+                    disabled={formData.kindleEmail.trim() === ''}
+                    onChange={(e) => setFormData({ ...formData, autoSendToKindle: e.target.checked })}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-primary cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                  />
+                  <label
+                    htmlFor="create-auto-send-kindle"
+                    className={formData.kindleEmail.trim() === '' ? 'cursor-not-allowed opacity-65' : 'cursor-pointer'}
+                  >
+                    <span className="block text-sm font-medium text-foreground">Auto-send eBooks to Kindle</span>
+                    <span className="block text-xs text-foreground-muted mt-0.5">
+                      Email each fulfilled eBook request to this Kindle address
+                    </span>
+                  </label>
+                </div>
               </div>
-              <div className="flex gap-2 pt-2">
-                <Button type="submit">Create User</Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowCreateForm(false)}
-                >
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button type="submit" size="sm">
+                  Create user
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => setShowCreateForm(false)}>
                   Cancel
                 </Button>
               </div>
@@ -447,201 +467,307 @@ export default function UsersManagementPage() {
         </Card>
       )}
 
-      {/* Users List */}
-      <div className="space-y-4">
-        {users.length === 0 ? (
-          <div className="text-center py-12">
-            <p className="text-foreground-muted">No users found</p>
-          </div>
-        ) : (
-          users.map((user) => (
-            <Card key={user.id}>
-              <CardContent className="p-4">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="font-semibold">{user.username}</h3>
-                      <span
-                        className={`text-xs px-2 py-1 rounded-full font-medium ${
-                          user.role === 'admin'
-                            ? 'bg-primary text-primary-foreground'
-                            : 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200'
-                        }`}
-                      >
-                        {user.role === 'admin' ? 'Admin' : 'User'}
-                      </span>
-                      {user.autoApprove && (
-                        <span className="text-xs px-2 py-1 rounded-full font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
-                          Auto-Approve
-                        </span>
-                      )}
-                      {user.autoSendToKindle && user.kindleEmail && (
-                        <span className="text-xs px-2 py-1 rounded-full font-medium bg-primary/15 text-primary border border-primary/30">
-                          Auto-Send to Kindle
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-sm text-foreground-muted mt-1">
-                      {user.email}
-                    </p>
-                    {user.kindleEmail && (
-                      <p className="text-sm text-foreground-muted">
-                        Kindle: {user.kindleEmail}
+      {users.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center">
+            <p className="text-sm text-foreground-muted">No users found</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="overflow-hidden">
+          <ul className="divide-y divide-border">
+            {users.map((user) => {
+              const isSystemSync = user.username === 'system_sync'
+              const isSelf = user.id === currentAdminId
+              const isExpanded = expandedUserId === user.id
+              const hasDistinctDisplay =
+                Boolean(user.displayName && user.displayName.trim() && user.displayName.trim() !== user.username)
+              const editorForUser = kindleEditor?.userId === user.id ? kindleEditor : null
+              const isKindleDirty = Boolean(
+                editorForUser &&
+                  (editorForUser.kindleEmail.trim() !== (user.kindleEmail ?? '') ||
+                    (editorForUser.kindleEmail.trim() !== '' && editorForUser.autoSendToKindle) !==
+                      Boolean(user.kindleEmail && user.autoSendToKindle))
+              )
+
+              return (
+                <li key={user.id}>
+                  <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {hasDistinctDisplay ? (
+                          <>
+                            <span className="text-sm font-medium text-foreground">{user.displayName}</span>
+                            <span className="font-mono text-xs text-foreground-muted">@{user.username}</span>
+                          </>
+                        ) : (
+                          <span className="text-sm font-medium text-foreground">{user.username}</span>
+                        )}
+
+                        {isSelf && <span className="font-mono text-[11px] text-foreground-muted">You</span>}
+
+                        {isSystemSync ? (
+                          <span className="font-mono text-[11px] text-foreground-muted">Library sync account</span>
+                        ) : (
+                          <>
+                            {user.role === 'admin' && (
+                              <span className="font-mono text-[11px] text-foreground-secondary px-1.5 py-0.5 rounded bg-background-hover border border-border leading-none">
+                                Admin
+                              </span>
+                            )}
+                            {user.autoApprove && (
+                              <span className="font-mono text-[11px] text-foreground-muted">
+                                Auto-approve
+                              </span>
+                            )}
+                            {user.kindleEmail && (
+                              <span className="font-mono text-[11px] text-foreground-muted">
+                                {user.autoSendToKindle ? 'Kindle auto-send' : 'Kindle linked'}
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </div>
+
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-foreground-secondary">
+                        <span className="break-all">{user.email}</span>
+                        {user.kindleEmail && (
+                          <span className="text-foreground-muted break-all">· Kindle {user.kindleEmail}</span>
+                        )}
+                      </div>
+
+                      <p className="mt-1 font-mono text-[11px] text-foreground-muted tabular-nums">
+                        Added {new Date(user.createdAt).toLocaleDateString()}
+                        {user.lastLoginAt
+                          ? ` · Last sign-in ${new Date(user.lastLoginAt).toLocaleDateString()}`
+                          : ' · Never signed in'}
                       </p>
-                    )}
-                    {user.displayName && (
-                      <p className="text-sm text-foreground-muted">
-                        Display: {user.displayName}
-                      </p>
-                    )}
-                    <p className="text-xs text-foreground-muted mt-2">
-                      Created: {new Date(user.createdAt).toLocaleDateString()}
-                      {user.lastLoginAt && (
-                        <>
-                          {' '}
-                          · Last login:{' '}
-                          {new Date(user.lastLoginAt).toLocaleDateString()}
-                        </>
-                      )}
-                    </p>
-                  </div>
-                  {user.username !== 'system_sync' && (
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        aria-expanded={alertsUserId === user.id}
-                        onClick={() =>
-                          setAlertsUserId(alertsUserId === user.id ? null : user.id)
-                        }
-                      >
-                        {alertsUserId === user.id ? 'Close alerts' : 'Alerts'}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={updatingUserId === user.id}
-                        onClick={() => handleToggleAutoApprove(user.id, user.autoApprove)}
-                      >
-                        {user.autoApprove ? 'Disable Auto-Approve' : 'Enable Auto-Approve'}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={updatingUserId === user.id}
-                        onClick={() =>
-                          kindleEditor?.userId === user.id
-                            ? setKindleEditor(null)
-                            : openKindleEditor(user)
-                        }
-                      >
-                        Kindle
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={updatingUserId === user.id}
-                        onClick={() => handleToggleRole(user.id, user.role)}
-                      >
-                        {user.role === 'admin' ? 'Make User' : 'Make Admin'}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={updatingUserId === user.id}
-                        onClick={() => handleDeleteUser(user.id, user.username)}
-                        className="text-red-600 hover:text-red-700"
-                      >
-                        Delete
-                      </Button>
                     </div>
-                  )}
-                </div>
-                {alertsUserId === user.id && user.username !== 'system_sync' && (
-                  <AdminUserNotificationsPanel userId={user.id} />
-                )}
-                {kindleEditor?.userId === user.id && (
-                  <form
-                    onSubmit={handleSaveKindle}
-                    className="mt-4 space-y-3 border-t border-border pt-4"
-                  >
-                    <div>
-                      <label
-                        htmlFor={`kindle-email-${user.id}`}
-                        className="block text-sm font-medium mb-1"
-                      >
-                        Kindle Email
-                      </label>
-                      <Input
-                        id={`kindle-email-${user.id}`}
-                        type="email"
-                        value={kindleEditor.kindleEmail}
-                        onChange={(e) =>
-                          setKindleEditor({
-                            ...kindleEditor,
-                            kindleEmail: e.target.value,
-                            error: null,
-                          })
-                        }
-                        placeholder="name@kindle.com (leave blank to remove)"
-                      />
-                      {kindleEditor.error && (
-                        <p className="mt-1 text-sm text-red-600 dark:text-red-400">
-                          {kindleEditor.error}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex items-start gap-2.5">
-                      <input
-                        id={`kindle-auto-send-${user.id}`}
-                        type="checkbox"
-                        checked={kindleEditor.kindleEmail.trim() !== '' && kindleEditor.autoSendToKindle}
-                        disabled={kindleEditor.kindleEmail.trim() === ''}
-                        onChange={(e) =>
-                          setKindleEditor({
-                            ...kindleEditor,
-                            autoSendToKindle: e.target.checked,
-                          })
-                        }
-                        className="mt-1 h-4 w-4 rounded border-border accent-primary disabled:opacity-50"
-                      />
-                      <label htmlFor={`kindle-auto-send-${user.id}`} className="text-sm">
-                        <span className="font-medium block">Auto-send to Kindle</span>
-                        <span className="text-foreground-muted">
-                          The sender address must be on this person&apos;s Amazon Approved Personal Document E-mail List.
-                        </span>
-                      </label>
-                    </div>
-                    <div className="flex gap-2">
-                      <Button type="submit" size="sm" disabled={updatingUserId === user.id}>
-                        Save Kindle Settings
-                      </Button>
+
+                    {!isSystemSync && (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => setKindleEditor(null)}
+                        aria-expanded={isExpanded}
+                        onClick={() => toggleManageUser(user)}
                       >
-                        Cancel
+                        {isExpanded ? 'Done' : 'Manage'}
                       </Button>
+                    )}
+                  </div>
+
+                  {isExpanded && !isSystemSync && (
+                    <div className="border-t border-border bg-background-deep/50 px-5 py-5 space-y-5">
+                      <div role="tablist" aria-label={`Manage ${user.username}`} className="flex gap-6 border-b border-border">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={drawerTab === 'access'}
+                          onClick={() => setDrawerTab('access')}
+                          className={`pb-3 -mb-px border-b-2 text-sm font-medium transition-colors duration-150 ease-unslop ${
+                            drawerTab === 'access'
+                              ? 'border-primary text-primary'
+                              : 'border-transparent text-foreground-muted hover:text-foreground'
+                          }`}
+                        >
+                          Access &amp; Kindle
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={drawerTab === 'alerts'}
+                          onClick={() => setDrawerTab('alerts')}
+                          className={`pb-3 -mb-px border-b-2 text-sm font-medium transition-colors duration-150 ease-unslop ${
+                            drawerTab === 'alerts'
+                              ? 'border-primary text-primary'
+                              : 'border-transparent text-foreground-muted hover:text-foreground'
+                          }`}
+                        >
+                          Alerts
+                        </button>
+                      </div>
+
+                      {drawerTab === 'access' ? (
+                        <div className="space-y-6">
+                          <div className="grid gap-6 md:grid-cols-2">
+                            <div className="space-y-4">
+                              <h4 className="font-mono text-[11px] text-foreground-muted">Permissions</h4>
+                              <div>
+                                <label
+                                  htmlFor={`user-role-${user.id}`}
+                                  className="block text-sm font-medium text-foreground mb-2"
+                                >
+                                  Account role
+                                </label>
+                                <select
+                                  id={`user-role-${user.id}`}
+                                  value={user.role}
+                                  disabled={updatingUserId === user.id || isSelf}
+                                  onChange={(e) =>
+                                    void handleUpdateUser(user.id, {
+                                      role: e.target.value as 'admin' | 'user',
+                                    })
+                                  }
+                                  className="flex h-10 w-full rounded-lg border border-border bg-background-deep px-3 text-sm text-foreground hover:border-border-light focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/60 transition-[border-color,box-shadow] duration-150 ease-unslop disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  <option value="user">Reader</option>
+                                  <option value="admin">Administrator</option>
+                                </select>
+                                <p className="text-xs text-foreground-muted mt-2">
+                                  {isSelf
+                                    ? 'You cannot remove your own administrator role'
+                                    : 'Administrators approve requests, manage library servers, and edit accounts'}
+                                </p>
+                              </div>
+
+                              <div className="flex items-start gap-3 pt-1">
+                                <input
+                                  id={`user-auto-approve-${user.id}`}
+                                  type="checkbox"
+                                  checked={user.autoApprove}
+                                  disabled={updatingUserId === user.id}
+                                  onChange={() =>
+                                    void handleUpdateUser(user.id, { autoApprove: !user.autoApprove })
+                                  }
+                                  className="mt-0.5 h-4 w-4 shrink-0 accent-primary cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                                />
+                                <label
+                                  htmlFor={`user-auto-approve-${user.id}`}
+                                  className={updatingUserId === user.id ? 'cursor-not-allowed' : 'cursor-pointer'}
+                                >
+                                  <span className="block text-sm font-medium text-foreground">
+                                    Auto-approve requests
+                                  </span>
+                                  <span className="block text-xs text-foreground-muted mt-0.5">
+                                    Send this account&apos;s book requests straight to Bookshelf without manual review
+                                  </span>
+                                </label>
+                              </div>
+                            </div>
+
+                            {editorForUser && (
+                              <form onSubmit={handleSaveKindle} className="space-y-4">
+                                <h4 className="font-mono text-[11px] text-foreground-muted">Kindle delivery</h4>
+                                <Input
+                                  id={`kindle-email-${user.id}`}
+                                  label="Kindle address"
+                                  type="email"
+                                  value={editorForUser.kindleEmail}
+                                  onChange={(e) =>
+                                    setKindleEditor({
+                                      ...editorForUser,
+                                      kindleEmail: e.target.value,
+                                      error: null,
+                                      feedback: null,
+                                    })
+                                  }
+                                  placeholder="name@kindle.com"
+                                  error={editorForUser.error || undefined}
+                                />
+
+                                <div className="flex items-start gap-3">
+                                  <input
+                                    id={`kindle-auto-send-${user.id}`}
+                                    type="checkbox"
+                                    checked={
+                                      editorForUser.kindleEmail.trim() !== '' && editorForUser.autoSendToKindle
+                                    }
+                                    disabled={editorForUser.kindleEmail.trim() === ''}
+                                    onChange={(e) =>
+                                      setKindleEditor({
+                                        ...editorForUser,
+                                        autoSendToKindle: e.target.checked,
+                                        feedback: null,
+                                      })
+                                    }
+                                    className="mt-0.5 h-4 w-4 shrink-0 accent-primary cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                                  />
+                                  <label
+                                    htmlFor={`kindle-auto-send-${user.id}`}
+                                    className={
+                                      editorForUser.kindleEmail.trim() === ''
+                                        ? 'cursor-not-allowed opacity-65'
+                                        : 'cursor-pointer'
+                                    }
+                                  >
+                                    <span className="block text-sm font-medium text-foreground">
+                                      Auto-send eBooks to Kindle
+                                    </span>
+                                    <span className="block text-xs text-foreground-muted mt-0.5">
+                                      Email fulfilled eBook requests to this Kindle address. Add Mimirr&apos;s sender
+                                      address to Amazon&apos;s Approved Personal Document E-mail List.
+                                    </span>
+                                  </label>
+                                </div>
+
+                                {editorForUser.feedback && (
+                                  <p role="status" className="text-xs text-accent-green">
+                                    {editorForUser.feedback}
+                                  </p>
+                                )}
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Button
+                                    type="submit"
+                                    size="sm"
+                                    disabled={updatingUserId === user.id || !isKindleDirty}
+                                  >
+                                    {updatingUserId === user.id ? 'Saving' : 'Save Kindle'}
+                                  </Button>
+                                  {user.kindleEmail && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      disabled={updatingUserId === user.id}
+                                      onClick={() => void handleClearKindle(user.id)}
+                                    >
+                                      Clear address
+                                    </Button>
+                                  )}
+                                </div>
+                              </form>
+                            )}
+                          </div>
+
+                          {!isSelf && (
+                            <div className="border-t border-border pt-4 flex flex-wrap items-center justify-between gap-3">
+                              <p className="text-xs text-foreground-muted">
+                                Delete this account and its request history permanently
+                              </p>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={updatingUserId === user.id}
+                                onClick={() => handleDeleteUser(user.id, user.username)}
+                                className="text-accent-red border-border hover:bg-accent-red/10 hover:text-accent-red hover:border-accent-red/40"
+                              >
+                                Delete user
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <AdminUserNotificationsPanel userId={user.id} userRole={user.role} />
+                      )}
                     </div>
-                  </form>
-                )}
-              </CardContent>
-            </Card>
-          ))
-        )}
-      </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </Card>
+      )}
 
       <ConfirmDialog
         open={deleteConfirm.show}
-        onOpenChange={(show) =>
-          setDeleteConfirm({ show, id: null, username: '' })
-        }
+        onOpenChange={(show) => setDeleteConfirm({ show, id: null, username: '' })}
         onConfirm={confirmDeleteUser}
-        title="Delete User"
-        description={`Are you sure you want to delete user "${deleteConfirm.username}"? This action cannot be undone.`}
-        confirmText="Delete User"
+        title="Delete user"
+        description={`Delete ${deleteConfirm.username} and all of their request history? This cannot be undone.`}
+        confirmText="Delete user"
         cancelText="Cancel"
         variant="destructive"
       />

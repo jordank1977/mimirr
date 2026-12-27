@@ -1,7 +1,14 @@
 'use client'
 
 import { useEffect } from 'react'
+import { BookOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+} from '@/components/ui/card'
 
 export default function Error({
   error,
@@ -24,26 +31,53 @@ export default function Error({
         stack: error.stack,
         data: {
           digest: error.digest,
-          name: error.name
-        }
+          name: error.name,
+        },
       }),
     }).catch(() => {}) // Fail silently if logging fails
   }, [error])
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-[400px] p-6 text-center">
-      <h2 className="text-2xl font-bold mb-4">Something went wrong!</h2>
-      <p className="text-muted-foreground mb-6 max-w-md">
-        An unexpected error occurred in the application. We've logged the details and are looking into it.
-      </p>
-      <div className="flex gap-4">
-        <Button onClick={() => reset()} variant="default">
-          Try again
-        </Button>
-        <Button onClick={() => window.location.href = '/'} variant="outline">
-          Go to Home
-        </Button>
-      </div>
+    <div className="min-h-[60vh] flex items-center justify-center px-4 py-12">
+      <Card className="w-full max-w-md shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+        <CardHeader className="space-y-3 p-6 sm:p-8 pb-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="inline-flex items-center gap-2 text-foreground">
+              <BookOpen size={18} strokeWidth={1.5} className="text-primary shrink-0" />
+              <span className="font-serif text-lg font-medium tracking-[-0.01em] text-foreground">
+                Mimirr
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-2 font-mono text-xs text-foreground-muted">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent-red shrink-0" aria-hidden="true" />
+              <span>View error</span>
+            </span>
+          </div>
+          <h1 className="font-serif text-2xl sm:text-[28px] font-normal leading-tight tracking-[-0.01em] text-foreground">
+            This page failed to load
+          </h1>
+        </CardHeader>
+
+        <CardContent className="space-y-3 px-6 sm:px-8 pb-6">
+          <p className="text-sm text-foreground-secondary">
+            Mimirr could not render this screen and recorded the failure in the server logs. Reload the view or return to the catalog.
+          </p>
+          {error.digest && (
+            <p className="font-mono text-xs text-foreground-muted tabular-nums">
+              Log reference · {error.digest}
+            </p>
+          )}
+        </CardContent>
+
+        <CardFooter className="flex flex-wrap items-center gap-3 px-6 sm:px-8 pb-6 sm:pb-8 pt-0">
+          <Button onClick={() => reset()} variant="default">
+            Try again
+          </Button>
+          <Button onClick={() => window.location.href = '/'} variant="outline">
+            Return to catalog
+          </Button>
+        </CardFooter>
+      </Card>
     </div>
   )
 }

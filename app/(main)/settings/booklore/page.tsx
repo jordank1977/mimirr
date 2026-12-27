@@ -2,6 +2,7 @@
 import { logToClient } from "@/lib/utils/client-logger"
 
 import { useEffect, useState } from 'react'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -43,7 +44,6 @@ export default function BookLoreSettingsPage() {
     type: 'success' | 'error'
     text: string
   } | null>(null)
-  const [showUnsavedWarning, setShowUnsavedWarning] = useState(false)
 
   const hasUnsavedChanges = 
     formData.url !== initialFormData.url || 
@@ -95,7 +95,7 @@ export default function BookLoreSettingsPage() {
     setTesting(true)
     setTestStatus({
       type: 'testing',
-      message: 'Testing connection to BookLore...',
+      message: 'Testing connection',
     })
 
     try {
@@ -118,7 +118,7 @@ export default function BookLoreSettingsPage() {
 
       setTestStatus({
         type: 'success',
-        message: `Connected successfully! ${data.message || 'Authentication successful.'}`,
+        message: `Connected. ${data.message || 'Authenticated with BookLore.'}`,
       })
     } catch (error) {
       let errorMessage = error instanceof Error ? error.message : 'Connection test failed'
@@ -161,7 +161,7 @@ export default function BookLoreSettingsPage() {
 
       setMessage({
         type: 'success',
-        text: 'BookLore settings saved successfully!',
+        text: 'BookLore settings saved.',
       })
 
       // Update initial form data to reflect saved state
@@ -179,7 +179,7 @@ export default function BookLoreSettingsPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
-        <p className="text-foreground-muted">Loading...</p>
+        <p className="text-sm text-foreground-muted">Loading BookLore settings</p>
       </div>
     )
   }
@@ -188,29 +188,29 @@ export default function BookLoreSettingsPage() {
     <div className="space-y-8">
       <Card>
         <CardHeader>
-          <CardTitle>BookLore Configuration</CardTitle>
+          <CardTitle>BookLore</CardTitle>
           <CardDescription>
-            Configure BookLore to enable background library syncing. This allows Mimirr to automatically trigger BookLore to refresh its library immediately after a book is downloaded.
+            Mimirr triggers a BookLore library scan after an eBook downloads and checks when the title is indexed for reader alerts.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
             {message && (
-              <div
-                className={`px-4 py-3 rounded-md ${
-                  message.type === 'success'
-                    ? 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-600 dark:text-green-400'
-                    : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400'
+              <p
+                role="status"
+                className={`text-sm ${
+                  message.type === 'success' ? 'text-accent-green' : 'text-accent-red'
                 }`}
               >
                 {message.text}
-              </div>
+              </p>
             )}
 
             <Input
-              label="BookLore URL"
+              id="booklore-url"
+              label="Server URL"
               type="url"
-              placeholder="https://api.booklore.example.com"
+              placeholder="https://booklore.example.org"
               value={formData.url}
               onChange={(e) =>
                 setFormData({ ...formData, url: e.target.value })
@@ -218,32 +218,47 @@ export default function BookLoreSettingsPage() {
               required
             />
 
-            <Input
-              label="Username"
-              type="text"
-              placeholder="Your BookLore username"
-              value={formData.username}
-              onChange={(e) =>
-                setFormData({ ...formData, username: e.target.value })
-              }
-              required
-            />
+            <div className="grid gap-4 md:grid-cols-2">
+              <Input
+                id="booklore-username"
+                name="booklore-username"
+                label="Username"
+                type="text"
+                autoComplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore
+                placeholder="BookLore username"
+                value={formData.username}
+                onChange={(e) =>
+                  setFormData({ ...formData, username: e.target.value })
+                }
+                required
+              />
+
+              <Input
+                id="booklore-password"
+                name="booklore-password"
+                label="Password"
+                type="password"
+                autoComplete="new-password"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore
+                placeholder="BookLore password"
+                value={formData.password}
+                onChange={(e) =>
+                  setFormData({ ...formData, password: e.target.value })
+                }
+                required
+              />
+            </div>
 
             <Input
-              label="Password"
-              type="password"
-              placeholder="Your BookLore password"
-              value={formData.password}
-              onChange={(e) =>
-                setFormData({ ...formData, password: e.target.value })
-              }
-              required
-            />
-
-            <Input
+              id="booklore-library-id"
               label="Library ID"
               type="text"
-              placeholder="Your BookLore library ID"
+              placeholder="1"
               value={formData.libraryId}
               onChange={(e) =>
                 setFormData({ ...formData, libraryId: e.target.value })
@@ -251,64 +266,44 @@ export default function BookLoreSettingsPage() {
               required
             />
 
-            {/* Test Connection Status */}
             {testStatus && (
               <div
-                className={`px-4 py-3 rounded-md ${
+                role="status"
+                className={`flex items-center gap-2 text-sm ${
                   testStatus.type === 'testing'
-                    ? 'bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400'
+                    ? 'text-foreground-secondary'
                     : testStatus.type === 'success'
-                    ? 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-600 dark:text-green-400'
-                    : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400'
+                    ? 'text-accent-green'
+                    : 'text-accent-red'
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  {testStatus.type === 'testing' && (
-                    <div className="animate-spin rounded-full h-4 w-4 border-2 border-blue-600 border-t-transparent" />
-                  )}
-                  {testStatus.type === 'success' && (
-                    <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                      <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                    </svg>
-                  )}
-                  {testStatus.type === 'error' && (
-                    <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                      <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
-                    </svg>
-                  )}
-                  <span>{testStatus.message}</span>
-                </div>
+                {testStatus.type === 'testing' && (
+                  <Loader2 size={14} strokeWidth={1.5} className="animate-spin motion-reduce:animate-none shrink-0" />
+                )}
+                <span>{testStatus.message}</span>
               </div>
             )}
 
-            {/* Unsaved Changes Warning */}
             {hasUnsavedChanges && (
-              <div className="px-4 py-3 rounded-md bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 text-yellow-600 dark:text-yellow-400">
-                <div className="flex items-center gap-2">
-                  <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-                  </svg>
-                  <span>You have unsaved changes</span>
-                </div>
-              </div>
+              <p className="text-xs text-accent-yellow">
+                You have unsaved changes
+              </p>
             )}
 
-            <div className="flex gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <Button
                 type="button"
                 variant="outline"
                 onClick={handleTestConnection}
                 disabled={testing || saving || !formData.url || !formData.username || !formData.password || !formData.libraryId}
-                className="flex-1"
               >
-                {testing ? 'Testing...' : 'Test Connection'}
+                {testing ? 'Testing' : 'Test connection'}
               </Button>
               <Button
                 type="submit"
                 disabled={saving || testing || !hasUnsavedChanges}
-                className="flex-1"
               >
-                {saving ? 'Saving...' : 'Save'}
+                {saving ? 'Saving' : 'Save'}
               </Button>
             </div>
           </form>
@@ -319,22 +314,18 @@ export default function BookLoreSettingsPage() {
         <CardHeader>
           <CardTitle>About BookLore</CardTitle>
           <CardDescription>
-            BookLore synchronization ensures your library stays up-to-date.
+            How Mimirr works with your BookLore server
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 text-sm text-foreground-muted">
+        <CardContent className="space-y-3 text-sm text-foreground-secondary">
           <p>
-            BookLore enhances Mimirr by automatically keeping your library in sync:
+            When configured, Mimirr keeps your BookLore library in sync after eBook downloads:
           </p>
-          <ul className="list-disc list-inside space-y-1 ml-4">
-            <li>Immediate synchronization after book downloads</li>
-            <li>Library status monitoring and health checks</li>
-            <li>Integration with your existing BookLore library</li>
+          <ul className="list-disc list-inside space-y-1.5 text-foreground-muted">
+            <li>Triggers a library scan right after an eBook finishes downloading</li>
+            <li>Checks when the new title is indexed before sending reader alerts</li>
+            <li>Reads library status only and never modifies BookLore items</li>
           </ul>
-          <p className="pt-2">
-            When configured, Mimirr's background polling engine will automatically trigger BookLore library scans
-            to ensure newly downloaded books are immediately available in the system.
-          </p>
         </CardContent>
       </Card>
     </div>

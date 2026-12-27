@@ -289,18 +289,29 @@ function getIdLookupVariants(bookId: string): string[] {
 }
 
 /**
- * Admin-only alert for a permanently failed automatic Kindle delivery.
+ * Notify the requesting reader and admins when an automatic Kindle delivery permanently fails.
  */
-async function notifyAdminsOfKindleFailure(params: {
+async function notifyKindleDeliveryFailure(params: {
   requestId: number
+  userId: number
   username: string
   bookTitle: string
   error: string
 }): Promise<void> {
   try {
     const { NotificationService } = await import('./notification.service')
+    const readerDelivery = await NotificationService.deliverToUser(params.userId, {
+      type: 'reader_kindle_error',
+      title: 'Kindle delivery failed',
+      message: `${params.bookTitle} could not be sent to your Kindle: ${params.error}`,
+      link: '/requests',
+      tag: `request-${params.requestId}`,
+    })
+    const readerReceived = !readerDelivery.skipped
+
     const adminIds = await NotificationService.getAdminUserIds()
     for (const adminId of adminIds) {
+      if (adminId === params.userId && readerReceived) continue
       await NotificationService.deliverToUser(adminId, {
         type: 'kindle_error',
         title: 'Kindle delivery failed',
@@ -310,7 +321,7 @@ async function notifyAdminsOfKindleFailure(params: {
       })
     }
   } catch (error) {
-    logger.error('Failed to alert admins about Kindle delivery failure', {
+    logger.error('Failed to alert about Kindle delivery failure', {
       requestId: params.requestId,
       error: error instanceof Error ? error.message : String(error),
     })
@@ -414,8 +425,9 @@ export class KindleService {
             })
             .where(eq(requests.id, row.request.id))
           failed += 1
-          await notifyAdminsOfKindleFailure({
+          await notifyKindleDeliveryFailure({
             requestId: row.request.id,
+            userId: row.request.userId,
             username: row.username,
             bookTitle: 'A requested eBook',
             error: 'Missing valid @kindle.com address on the profile',
@@ -484,8 +496,9 @@ export class KindleService {
             .where(eq(requests.id, row.request.id))
           if (nextAttempts >= MAX_DELIVERY_ATTEMPTS) {
             failed += 1
-            await notifyAdminsOfKindleFailure({
+            await notifyKindleDeliveryFailure({
               requestId: row.request.id,
+              userId: row.request.userId,
               username: row.username,
               bookTitle: resolvedTitle,
               error: 'Bookshelf book ID is not yet linked for this eBook',
@@ -587,8 +600,9 @@ export class KindleService {
                 })
               } else {
                 failed += 1
-                await notifyAdminsOfKindleFailure({
+                await notifyKindleDeliveryFailure({
                   requestId: item.request.id,
+                  userId: item.request.userId,
                   username: item.username,
                   bookTitle: item.bookTitle,
                   error: conciseError,
@@ -655,8 +669,9 @@ export class KindleService {
                 })
               } else {
                 failed += 1
-                await notifyAdminsOfKindleFailure({
+                await notifyKindleDeliveryFailure({
                   requestId: item.request.id,
+                  userId: item.request.userId,
                   username: item.username,
                   bookTitle: item.bookTitle,
                   error: conciseError,

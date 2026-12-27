@@ -16,7 +16,13 @@ type Feedback = { type: 'success' | 'error'; text: string } | null
  * Admin User Notification Controls: view and change every alert setting on
  * another account, remove its devices, and send it a test alert.
  */
-export function AdminUserNotificationsPanel({ userId }: { userId: number }) {
+export function AdminUserNotificationsPanel({
+  userId,
+  userRole,
+}: {
+  userId: number
+  userRole?: 'admin' | 'user'
+}) {
   const [account, setAccount] = useState<NotificationAccount | null>(null)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -35,7 +41,7 @@ export function AdminUserNotificationsPanel({ userId }: { userId: number }) {
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, userRole])
 
   async function handleRuleChange(key: keyof NotificationRules, value: boolean) {
     if (!account) return
@@ -115,8 +121,10 @@ export function AdminUserNotificationsPanel({ userId }: { userId: number }) {
 
   if (!account) {
     return (
-      <div className="pt-4 mt-4 border-t border-border">
-        {feedback ? <FeedbackLine feedback={feedback} /> : (
+      <div className="py-2">
+        {feedback ? (
+          <FeedbackLine feedback={feedback} />
+        ) : (
           <p className="text-sm text-foreground-muted">Loading alert settings</p>
         )}
       </div>
@@ -124,23 +132,26 @@ export function AdminUserNotificationsPanel({ userId }: { userId: number }) {
   }
 
   return (
-    <div className="pt-4 mt-4 border-t border-border space-y-6">
+    <div className="space-y-6">
       <NotificationRulesFields
         idPrefix={`user-${userId}`}
         rules={account.rules}
         server={account.server}
         role={account.role}
         email={account.email}
+        deviceCount={account.devices.length}
         disabled={saving}
         onChange={handleRuleChange}
       />
 
-      <div className="space-y-3">
-        <h4 className="text-sm font-medium text-foreground">Devices with push alerts</h4>
+      <div className="border-t border-border pt-6 space-y-3">
+        <div>
+          <h4 className="text-sm font-medium text-foreground">Push devices</h4>
+          <p className="text-xs text-foreground-muted mt-0.5">
+            Only the account owner can link a device, because each device grants permission locally
+          </p>
+        </div>
         <NotificationDeviceList devices={account.devices} busyId={busyDeviceId} onRemove={handleRemoveDevice} />
-        <p className="text-xs text-foreground-muted">
-          Only the reader can add a device, because each browser must grant permission itself.
-        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

@@ -77,8 +77,22 @@ const redactFields = [
   '*.*.pushEndpoint',
   'email',
   '*.email',
+  '*.*.email',
   'kindleEmail',
   '*.kindleEmail',
+  '*.*.kindleEmail',
+  'fromEmail',
+  '*.fromEmail',
+  '*.*.fromEmail',
+  'recipientEmail',
+  '*.recipientEmail',
+  '*.*.recipientEmail',
+  'testRecipientEmail',
+  '*.testRecipientEmail',
+  '*.*.testRecipientEmail',
+  'smtpUsername',
+  '*.smtpUsername',
+  '*.*.smtpUsername',
 ]
 
 // Query-string secrets embedded inside string values (e.g. `?apikey=abc123`).

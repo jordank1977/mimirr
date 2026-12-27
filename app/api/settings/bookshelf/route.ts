@@ -10,6 +10,7 @@ import {
   parseBookshelfInstance,
 } from '@/lib/services/bookshelf/instance-config'
 import { logger } from '@/lib/utils/logger'
+import { encrypt } from '@/lib/crypto'
 
 export const dynamic = 'force-dynamic'
 
@@ -110,13 +111,14 @@ async function postHandler(request: NextRequest) {
         },
       })
 
-    // Upsert API key setting - only if a new API key was provided
+    // Upsert API key setting (encrypted at rest) - only if a new API key was provided
     if (newApiKey) {
+      const encryptedApiKey = encrypt(newApiKey)
       await db
         .insert(settings)
         .values({
           key: meta.apiKeyKey,
-          value: newApiKey,
+          value: encryptedApiKey,
           category: meta.category,
           updatedAt: now,
           updatedBy: user.userId,
@@ -124,7 +126,7 @@ async function postHandler(request: NextRequest) {
         .onConflictDoUpdate({
           target: settings.key,
           set: {
-            value: newApiKey,
+            value: encryptedApiKey,
             category: meta.category,
             updatedAt: now,
             updatedBy: user.userId,

@@ -1,27 +1,25 @@
 'use client'
 
+import Link from 'next/link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 export default function PreferencesPage() {
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">Preferences</h1>
-        <p className="text-foreground-muted mt-2">
-          Manage your personal preferences
-        </p>
-      </div>
-
       <Card>
         <CardHeader>
-          <CardTitle>User Preferences</CardTitle>
+          <CardTitle>Preferences</CardTitle>
           <CardDescription>
-            Additional preference options coming soon
+            Personal account and reading options
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-foreground-muted">
-            No preferences available at this time.
+          <p className="text-sm text-foreground-secondary">
+            Manage your profile, Kindle delivery address, and alert channels in{' '}
+            <Link href="/settings/general" className="text-primary hover:text-primary-hover">
+              General settings
+            </Link>
+            .
           </p>
         </CardContent>
       </Card>

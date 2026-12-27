@@ -2,9 +2,16 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { BookOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Card } from '@/components/ui/card'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+} from '@/components/ui/card'
 
 export default function SetupPage() {
   const router = useRouter()
@@ -21,9 +28,8 @@ export default function SetupPage() {
     e.preventDefault()
     setError('')
 
-    // Validation
     if (!formData.username || !formData.email || !formData.password) {
-      setError('Please fill in all required fields')
+      setError('Fill in username, email, and password')
       return
     }
 
@@ -54,108 +60,120 @@ export default function SetupPage() {
       const data = await response.json()
 
       if (!response.ok) {
-        throw new Error(data.error || 'Setup failed')
+        throw new Error(
+          data.error || 'Could not create administrator account. Check the server logs and try again.'
+        )
       }
 
-      // Redirect to login
       router.push('/login?setup=complete')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Setup failed')
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not reach Mimirr. Check your connection and try again.'
+      )
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-purple-900 via-blue-900 to-black p-4">
-      <Card className="w-full max-w-md p-8 bg-black/40 backdrop-blur-xl border-purple-500/20">
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold text-white mb-2">Welcome to Mimirr</h1>
-          <p className="text-gray-400">Let's set up your administrator account</p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error && (
-            <div className="bg-red-500/10 border border-red-500/50 text-red-200 px-4 py-3 rounded">
-              {error}
+    <main className="min-h-screen flex flex-col items-center justify-center bg-background px-4 py-12">
+      <Card className="w-full max-w-md shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+        <CardHeader className="space-y-3 p-6 sm:p-8 pb-6">
+          <div className="flex items-center justify-between gap-4">
+            <div className="inline-flex items-center gap-2 text-foreground">
+              <BookOpen size={18} strokeWidth={1.5} className="text-primary shrink-0" />
+              <span className="font-serif text-lg font-medium tracking-[-0.01em] text-foreground">
+                Mimirr
+              </span>
             </div>
-          )}
+            <span className="font-mono text-xs text-foreground-muted">
+              First-run setup
+            </span>
+          </div>
+          <div className="space-y-1">
+            <h1 className="font-serif text-2xl sm:text-[28px] font-normal leading-tight tracking-[-0.01em] text-foreground">
+              Set up administrator access
+            </h1>
+            <CardDescription>
+              Create the first account to connect Bookshelf, Kindle delivery, and reader access
+            </CardDescription>
+          </div>
+        </CardHeader>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">
-              Username *
-            </label>
+        <form onSubmit={handleSubmit}>
+          <CardContent className="space-y-4 px-6 sm:px-8 pb-6">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-lg border border-accent-red/30 bg-accent-red/10 px-4 py-3 text-sm text-accent-red"
+              >
+                {error}
+              </div>
+            )}
+
             <Input
+              id="setup-username"
+              label="Username"
               type="text"
+              autoComplete="username"
               value={formData.username}
               onChange={(e) => setFormData({ ...formData, username: e.target.value })}
               placeholder="admin"
-              className="bg-black/50 border-purple-500/30 text-white"
               disabled={loading}
               required
             />
-          </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">
-              Email *
-            </label>
             <Input
+              id="setup-email"
+              label="Email"
               type="email"
+              autoComplete="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
               placeholder="admin@example.com"
-              className="bg-black/50 border-purple-500/30 text-white"
               disabled={loading}
               required
             />
-          </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">
-              Password *
-            </label>
             <Input
+              id="setup-password"
+              label="Password"
               type="password"
+              autoComplete="new-password"
               value={formData.password}
               onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-              placeholder="Minimum 8 characters"
-              className="bg-black/50 border-purple-500/30 text-white"
+              placeholder="At least 8 characters"
               disabled={loading}
               required
               minLength={8}
             />
-          </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-2">
-              Confirm Password *
-            </label>
             <Input
+              id="setup-confirm-password"
+              label="Confirm password"
               type="password"
+              autoComplete="new-password"
               value={formData.confirmPassword}
               onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
-              placeholder="Re-enter password"
-              className="bg-black/50 border-purple-500/30 text-white"
+              placeholder="Repeat password"
               disabled={loading}
               required
               minLength={8}
             />
-          </div>
+          </CardContent>
 
-          <Button
-            type="submit"
-            className="w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700"
-            disabled={loading}
-          >
-            {loading ? 'Creating Account...' : 'Create Administrator Account'}
-          </Button>
+          <CardFooter className="flex flex-col items-stretch gap-4 px-6 sm:px-8 pb-6 sm:pb-8 pt-0">
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading ? 'Creating administrator account' : 'Create administrator account'}
+            </Button>
+            <p className="text-xs text-foreground-muted text-center">
+              This account manages library servers, Kindle delivery, and reader accounts
+            </p>
+          </CardFooter>
         </form>
-
-        <p className="text-xs text-gray-500 text-center mt-6">
-          This account will have full administrative privileges
-        </p>
       </Card>
-    </div>
+    </main>
   )
 }

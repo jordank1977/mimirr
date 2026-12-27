@@ -12,7 +12,6 @@ import {
   CardDescription,
   CardFooter,
   CardHeader,
-  CardTitle,
 } from '@/components/ui/card'
 
 export default function RegisterPage() {
@@ -41,89 +40,117 @@ export default function RegisterPage() {
       const data = await response.json()
 
       if (!response.ok) {
-        setError(data.error || 'Registration failed')
+        setError(data.error || 'Could not create account. Check your details and try again.')
         setLoading(false)
         return
       }
 
-      // Redirect to discover
       router.push('/discover')
-    } catch (err) {
-      setError('An error occurred. Please try again.')
+    } catch {
+      setError('Could not reach Mimirr. Check your connection and try again.')
       setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-md">
-        <CardHeader className="space-y-1 px-6 sm:px-8">
-          <div className="flex items-center justify-center gap-2.5">
-            <BookOpen size={24} strokeWidth={1.5} className="text-primary shrink-0" />
-            <CardTitle className="font-serif text-2xl sm:text-3xl font-medium tracking-[-0.01em] text-foreground">
-              Mimirr
-            </CardTitle>
+    <main className="min-h-screen flex flex-col items-center justify-center bg-background px-4 py-12">
+      <Card className="w-full max-w-md shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+        <CardHeader className="space-y-3 p-6 sm:p-8 pb-6">
+          <div className="flex items-center justify-between gap-4">
+            <div className="inline-flex items-center gap-2 text-foreground">
+              <BookOpen size={18} strokeWidth={1.5} className="text-primary shrink-0" />
+              <span className="font-serif text-lg font-medium tracking-[-0.01em] text-foreground">
+                Mimirr
+              </span>
+            </div>
+            <span className="font-mono text-xs text-foreground-muted">
+              New reader
+            </span>
           </div>
-          <CardDescription className="text-center">
-            Create a new account
-          </CardDescription>
+          <div className="space-y-1">
+            <h1 className="font-serif text-2xl sm:text-[28px] font-normal leading-tight tracking-[-0.01em] text-foreground">
+              Create a reader account
+            </h1>
+            <CardDescription>
+              Request books and audiobooks for your shared household library
+            </CardDescription>
+          </div>
         </CardHeader>
+
         <form onSubmit={handleSubmit}>
-          <CardContent className="space-y-4 px-6 sm:px-8">
+          <CardContent className="space-y-4 px-6 sm:px-8 pb-6">
             {error && (
-              <div className="bg-accent-red/10 border border-accent-red text-accent-red px-4 py-3 rounded-lg text-sm">
+              <div
+                role="alert"
+                className="rounded-lg border border-accent-red/30 bg-accent-red/10 px-4 py-3 text-sm text-accent-red"
+              >
                 {error}
               </div>
             )}
             <Input
+              id="register-username"
               label="Username"
               type="text"
-              placeholder="Choose a username"
+              autoComplete="username"
+              placeholder="At least 3 characters"
               value={formData.username}
               onChange={(e) =>
                 setFormData({ ...formData, username: e.target.value })
               }
+              disabled={loading}
+              minLength={3}
               required
             />
             <Input
+              id="register-email"
               label="Email"
               type="email"
-              placeholder="your@email.com"
+              autoComplete="email"
+              placeholder="reader@example.com"
               value={formData.email}
               onChange={(e) =>
                 setFormData({ ...formData, email: e.target.value })
               }
+              disabled={loading}
               required
             />
             <Input
-              label="Display Name (optional)"
+              id="register-display-name"
+              label="Display name (optional)"
               type="text"
-              placeholder="How should we call you?"
+              autoComplete="name"
+              placeholder="Name shown on requests"
               value={formData.displayName}
               onChange={(e) =>
                 setFormData({ ...formData, displayName: e.target.value })
               }
+              disabled={loading}
             />
             <Input
+              id="register-password"
               label="Password"
               type="password"
-              placeholder="Choose a password"
+              autoComplete="new-password"
+              placeholder="At least 6 characters"
               value={formData.password}
               onChange={(e) =>
                 setFormData({ ...formData, password: e.target.value })
               }
+              disabled={loading}
+              minLength={6}
               required
             />
           </CardContent>
-          <CardFooter className="flex flex-col space-y-4 px-6 sm:px-8">
+
+          <CardFooter className="flex flex-col items-stretch gap-4 px-6 sm:px-8 pb-6 sm:pb-8 pt-0">
             <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? 'Creating account...' : 'Create account'}
+              {loading ? 'Creating account' : 'Create account'}
             </Button>
             <p className="text-sm text-center text-foreground-muted">
-              Already have an account?{' '}
+              Already registered?{' '}
               <Link
                 href="/login"
-                className="text-primary hover:underline font-medium"
+                className="text-primary hover:text-primary-hover font-medium transition-colors duration-150 ease-unslop"
               >
                 Sign in
               </Link>
@@ -131,6 +158,6 @@ export default function RegisterPage() {
           </CardFooter>
         </form>
       </Card>
-    </div>
+    </main>
   )
 }

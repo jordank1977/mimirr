@@ -30,6 +30,13 @@ function getEncryptionKey(): Buffer {
   return encryptionKey
 }
 
+const ENCRYPTED_FORMAT = /^[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/i
+
+/** True when the value has the iv:authTag:cipherText shape produced by encrypt(). */
+export function isEncryptedSecret(value: string): boolean {
+  return ENCRYPTED_FORMAT.test(value)
+}
+
 /**
  * Encrypts a plaintext string using AES-256-GCM.
  * @param text The plaintext string to encrypt.

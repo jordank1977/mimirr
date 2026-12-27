@@ -2,6 +2,7 @@ import { db, bookCache, settings, libraryBooks, type BookCache, type NewBookCach
 import { eq, inArray } from 'drizzle-orm'
 import { logger } from '@/lib/utils/logger'
 import type { Book } from '@/types/bookinfo'
+import type { TargetBookShape } from './readarr.service'
 import { MOOD_KEYWORDS, PACE_KEYWORDS } from './recommendation.service'
 import { formatCoverImageUrl } from '@/lib/utils/format-cover-image'
 
@@ -143,12 +144,15 @@ export class BookService {
   /**
    * Helper to format a cache object or generic Book into the TargetBookShape required by the frontend
    */
-  private static formatToTargetShape(id: string, cachedBook: any): any {
+  static formatToTargetShape(
+    id: string,
+    cachedBook: Partial<BookCache> & { foreignAuthorId?: string }
+  ): TargetBookShape {
     const genres = this.parseGenres(cachedBook.genres)
     const rating = cachedBook.rating ? parseFloat(cachedBook.rating) : 0
     const pageCount = cachedBook.pageCount || 0
     const mapped = {
-      "Book Title": cachedBook.title,
+      "Book Title": cachedBook.title || 'Unknown Title',
       "Book Author": cachedBook.author || 'Unknown Author',
       "Rating": rating,
       "Pages": pageCount,
@@ -408,21 +412,5 @@ export class BookService {
       logger.error('Failed to get book by ID', { error: error instanceof Error ? error.message : error, bookId: id })
       throw new Error('Failed to retrieve book')
     }
-  }
-
-  /**
-   * Get popular books
-   */
-  static async getPopularBooks(limit = 20): Promise<Book[]> {
-    // TODO: Architect Readarr Lists integration for discovery features.
-    return []
-  }
-
-  /**
-   * Get new releases
-   */
-  static async getNewReleases(limit = 20): Promise<Book[]> {
-    // TODO: Architect Readarr Lists integration for discovery features.
-    return []
   }
 }

@@ -59,7 +59,7 @@ export default function SettingsLayout({
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
-        <p className="text-foreground-muted">Loading...</p>
+        <p className="text-sm text-foreground-muted">Loading settings</p>
       </div>
     )
   }
@@ -71,24 +71,30 @@ export default function SettingsLayout({
 
   return (
     <div className="max-w-6xl mx-auto space-y-4 md:space-y-8">
-      <div>
-        <h1 className="text-2xl md:text-3xl font-bold text-foreground mb-2">Settings</h1>
-        <p className="text-foreground-muted">
-          Configure Mimirr integrations and preferences
+      <div className="space-y-1.5">
+        <h1 className="font-serif text-3xl md:text-4xl font-normal tracking-[-0.02em] text-foreground">
+          Settings
+        </h1>
+        <p className="text-sm md:text-base text-foreground-secondary">
+          {userRole === 'admin'
+            ? 'Manage your account, library servers, and delivery rules'
+            : 'Manage your account, Kindle delivery, and alert preferences'}
         </p>
       </div>
 
       {/* Tab Navigation */}
-      <div className="border-b border-border overflow-x-auto">
-        <nav className="-mb-px flex space-x-4 md:space-x-8">
+      <div className="border-b border-border overflow-x-auto overflow-y-hidden">
+        <nav aria-label="Settings sections" className="-mb-px flex gap-5 md:gap-7">
           {visibleTabs.map((tab) => {
             const isActive = pathname === tab.path
             return (
               <button
                 key={tab.path}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => router.push(tab.path)}
                 className={`
-                  py-3 px-0.5 md:py-4 md:px-1 border-b-2 font-medium text-sm transition-colors whitespace-nowrap
+                  py-3 px-1 md:py-3.5 md:px-1 border-b-2 font-medium text-sm transition-colors duration-150 ease-unslop whitespace-nowrap focus-visible:outline-none focus-visible:text-foreground
                   ${
                     isActive
                       ? 'border-primary text-primary'

@@ -13,9 +13,10 @@ export const KINDLE_DELIVERY_STATUSES = [
 export type KindleDeliveryStatus = (typeof KINDLE_DELIVERY_STATUSES)[number]
 
 export const NOTIFICATION_TYPES = [
-  // Legacy Discord-only request lifecycle events
+  // Reader request lifecycle events (also posted to Discord)
   'request_approved',
   'request_declined',
+  // Legacy Discord-only request lifecycle event
   'request_available',
   // Admin operational events
   'request_submitted',
@@ -24,11 +25,12 @@ export const NOTIFICATION_TYPES = [
   'request_error',
   'kindle_error',
   'destination_unverified',
-  // Reader destination-ready events
+  // Reader destination-ready and delivery events
   'kindle_ready',
   'booklore_ready',
   'audiobookshelf_ready',
   'library_ready',
+  'reader_kindle_error',
   // Device test alerts
   'test',
 ] as const
@@ -218,6 +220,18 @@ export const userNotificationPreferences = sqliteTable('user_notification_prefer
   notifyReady: integer('notify_ready', { mode: 'boolean' }).notNull().default(true),
   notifyAdminRequests: integer('notify_admin_requests', { mode: 'boolean' }).notNull().default(true),
   notifyAdminErrors: integer('notify_admin_errors', { mode: 'boolean' }).notNull().default(true),
+  notifyKindleReady: integer('notify_kindle_ready', { mode: 'boolean' }).notNull().default(true),
+  notifyBookloreReady: integer('notify_booklore_ready', { mode: 'boolean' }).notNull().default(true),
+  notifyAudiobookReady: integer('notify_audiobook_ready', { mode: 'boolean' }).notNull().default(true),
+  confirmAudiobookshelf: integer('confirm_audiobookshelf', { mode: 'boolean' }).notNull().default(true),
+  notifyRequestApproved: integer('notify_request_approved', { mode: 'boolean' }).notNull().default(false),
+  notifyRequestDeclined: integer('notify_request_declined', { mode: 'boolean' }).notNull().default(true),
+  notifyKindleFailure: integer('notify_kindle_failure', { mode: 'boolean' }).notNull().default(true),
+  notifyAdminNewRequests: integer('notify_admin_new_requests', { mode: 'boolean' }).notNull().default(true),
+  notifyAdminCancelledRequests: integer('notify_admin_cancelled_requests', { mode: 'boolean' }).notNull().default(true),
+  notifyAdminBookshelfErrors: integer('notify_admin_bookshelf_errors', { mode: 'boolean' }).notNull().default(true),
+  notifyAdminKindleErrors: integer('notify_admin_kindle_errors', { mode: 'boolean' }).notNull().default(true),
+  notifyAdminUnverified: integer('notify_admin_unverified', { mode: 'boolean' }).notNull().default(true),
   createdAt: integer('created_at', { mode: 'timestamp' })
     .notNull()
     .default(sql`(unixepoch())`),

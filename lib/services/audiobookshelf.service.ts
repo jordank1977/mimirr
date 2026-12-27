@@ -15,7 +15,6 @@ const REQUEST_TIMEOUT_MS = 8_000
 const CATEGORY = 'audiobookshelf'
 
 export const AUDIOBOOKSHELF_SETTING_KEYS = {
-  enabled: 'audiobookshelf_enabled',
   url: 'audiobookshelf_url',
   apiKey: 'audiobookshelf_api_key',
   libraryId: 'audiobookshelf_library_id',
@@ -32,17 +31,15 @@ const optionalUrl = z
   .refine((v) => v === '' || /^https?:\/\/\S+$/i.test(v), 'Must be an http(s) URL')
 
 export const audiobookshelfSettingsSchema = z.object({
-  enabled: z.boolean(),
   url: z.string().trim().url('Invalid server URL').transform(normalizeBaseUrl),
   apiKey: z.string().trim().max(2000).optional(), // blank keeps the stored encrypted key
-  libraryId: z.string().trim().max(200).default(''),
+  libraryId: z.string().trim().min(1, 'Choose a library').max(200),
   publicUrl: optionalUrl.transform(normalizeBaseUrl).default(''),
 })
 
 export type AudiobookshelfSettingsInput = z.infer<typeof audiobookshelfSettingsSchema>
 
 export interface AudiobookshelfConfig {
-  enabled: boolean
   url: string
   apiKey: string
   hasApiKey: boolean
@@ -108,16 +105,14 @@ export class AudiobookshelfService {
     const apiKey = rawKey ? decrypt(rawKey) : ''
     const url = (map.get(AUDIOBOOKSHELF_SETTING_KEYS.url) ?? '').trim()
     const libraryId = (map.get(AUDIOBOOKSHELF_SETTING_KEYS.libraryId) ?? '').trim()
-    const enabled = (map.get(AUDIOBOOKSHELF_SETTING_KEYS.enabled) ?? 'false') === 'true'
 
     return {
-      enabled,
       url,
       apiKey,
       hasApiKey: Boolean(apiKey),
       libraryId,
       publicUrl: (map.get(AUDIOBOOKSHELF_SETTING_KEYS.publicUrl) ?? '').trim(),
-      configured: Boolean(enabled && url && apiKey && libraryId),
+      configured: Boolean(url && apiKey && libraryId),
     }
   }
 
@@ -127,7 +122,6 @@ export class AudiobookshelfService {
   ): Promise<Omit<AudiobookshelfConfig, 'apiKey'>> {
     const now = new Date()
     const entries: Array<{ key: string; value: string }> = [
-      { key: AUDIOBOOKSHELF_SETTING_KEYS.enabled, value: String(input.enabled) },
       { key: AUDIOBOOKSHELF_SETTING_KEYS.url, value: input.url },
       { key: AUDIOBOOKSHELF_SETTING_KEYS.libraryId, value: input.libraryId },
       { key: AUDIOBOOKSHELF_SETTING_KEYS.publicUrl, value: input.publicUrl },

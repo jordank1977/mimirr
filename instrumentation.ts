@@ -42,6 +42,19 @@ export async function register() {
       })
     }
 
+    // Encrypt plain-text Bookshelf API keys left by older builds (safe to repeat)
+    try {
+      const { encryptLegacyBookshelfApiKeys } = await import('./lib/services/bookshelf/instance-config')
+      const upgraded = await encryptLegacyBookshelfApiKeys()
+      if (upgraded > 0) {
+        logger.info(`Encrypted ${upgraded} legacy Bookshelf API keys`)
+      }
+    } catch (keyEncryptionError) {
+      logger.warn('Failed to encrypt legacy Bookshelf API keys', {
+        error: keyEncryptionError instanceof Error ? keyEncryptionError.message : String(keyEncryptionError),
+      })
+    }
+
     // Ensure SQLite schema supports Send to Kindle columns & cold-boot crash recovery
     try {
       const { ensureKindleSchema } = await import('./lib/db/ensure-kindle-schema')
